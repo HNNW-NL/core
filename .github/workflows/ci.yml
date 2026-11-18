@@ -10,7 +10,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_DB: app_test
           POSTGRES_USER: app
@@ -30,7 +30,7 @@ jobs:
       - name: PHP instellen
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.5'
           extensions: pdo_pgsql, intl
 
       - name: Composer dependencies installeren
@@ -38,10 +38,10 @@ jobs:
 
       - name: Database migraties uitvoeren
         env:
-          DATABASE_URL: 'postgresql://app:app@127.0.0.1:5432/app_test?serverVersion=16&charset=utf8'
+          DATABASE_URL: 'postgresql://app:app@127.0.0.1:5432/app_test?serverVersion=18&charset=utf8'
         run: php bin/console doctrine:migrations:migrate --no-interaction --env=test
 
       - name: PHPUnit tests uitvoeren
         env:
-          DATABASE_URL: 'postgresql://app:app@127.0.0.1:5432/app_test?serverVersion=16&charset=utf8'
+          DATABASE_URL: 'postgresql://app:app@127.0.0.1:5432/app_test?serverVersion=18&charset=utf8'
         run: vendor/bin/phpunit
