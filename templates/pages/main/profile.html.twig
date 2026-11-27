@@ -1,4 +1,5 @@
 {% extends 'layouts/main.base.html.twig' %}
+{% import 'pages/main/_profile-pagination.html.twig' as pagination %}
 
 {# Page title meta tag #}
 {% block title %}{{ profileView.name }}{% endblock %}
@@ -23,13 +24,12 @@
     <div id="inner-main" class="profile-page">
         <article id="profile">
             <section id="basic-info">
-                {# Vaste standaarddecoratie uit develop; geen persoonlijke database-omslagfoto. #}
                 <figure id="p-cover">
-                    <img id="pc-img" src="https://media.licdn.com/dms/image/v2/D5616AQHtxtU_sS1o7w/profile-displaybackgroundimage-shrink_200_800/B56Zl2YtDMHUAU-/0/1758627819695?e=1794441600&v=beta&t=ZiD7Z1BJWgWRmtmRrDPZjT7PravrhrK5zkbA81-h-ws" alt="">
+                    <img id="pc-img" src="{{ asset("assets/shared/img/placeholders/banner.svg") }}" alt="">
                 </figure>
 
                 <div id="p-image">
-                    <figure id="p-avatar" data-profile-fallback="{{ profileView.name|slice(0, 1)|upper }}">{% if profileView.avatar %}<img src="{{ profileView.avatar }}" alt="Profielfoto van {{ profileView.name }}" referrerpolicy="no-referrer">{% else %}<span>{{ profileView.name|slice(0, 1)|upper }}</span>{% endif %}</figure>
+                    <figure id="p-avatar" data-profile-fallback="{{ profileView.name|slice(0, 1)|upper }}">{% if profileView.avatar %}<img src="{{ profileView.avatar }}" alt="Profielfoto van {{ profileView.name }}" referrerpolicy="no-referrer">{% else %}<img src="{{ asset('assets/shared/img/placeholders/profile.svg') }}" alt="">{% endif %}</figure>
                     <a id="pi-icon" href="" aria-disabled="true" tabindex="-1" title="Profielmeldingen zijn niet beschikbaar">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M14.826 19A3 3 0 0 1 12 21a3 3 0 0 1-2.825-2zM12 2a7 7 0 0 1 7 7v3.528a1 1 0 0 0 .106.447l1.717 3.433A1.1 1.1 0 0 1 19.838 18H4.162a1.1 1.1 0 0 1-.984-1.592l1.717-3.433A1 1 0 0 0 5 12.528V9a7 7 0 0 1 7-7"/></svg>
                     </a>
@@ -47,6 +47,7 @@
                                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="m8.38 12l2.41 2.42l4.83-4.84"/><path d="M10.75 2.45c.69-.59 1.82-.59 2.52 0l1.58 1.36c.3.26.86.47 1.26.47h1.7c1.06 0 1.93.87 1.93 1.93v1.7c0 .39.21.96.47 1.26l1.36 1.58c.59.69.59 1.82 0 2.52l-1.36 1.58c-.26.3-.47.86-.47 1.26v1.7c0 1.06-.87 1.93-1.93 1.93h-1.7c-.39 0-.96.21-1.26.47l-1.58 1.36c-.69.59-1.82.59-2.52 0l-1.58-1.36c-.3-.26-.86-.47-1.26-.47H6.18c-1.06 0-1.93-.87-1.93-1.93V16.1c0-.39-.21-.95-.46-1.25l-1.35-1.59c-.58-.69-.58-1.81 0-2.5l1.35-1.59c.25-.3.46-.86.46-1.25V6.2c0-1.06.87-1.93 1.93-1.93h1.73c.39 0 .96-.21 1.26-.47z"/></g></svg>
                                     </figure>
                                 </div>
+                                {# Pronouns en connecties hebben nog geen veld/relatie in het huidige datamodel. #}
                                 <div id="pci-pronouns" hidden aria-hidden="true">
                                     <p></p>
                                 </div>
@@ -74,14 +75,17 @@
                         {% endif %}
                     </div>
 
-                    {% if profileView.socialLinks is not empty %}
+                    {% if profileView.pagination.socialLinks is defined and profileView.pagination.socialLinks.total > 0 %}
                     <div id="pi-website">
                         {% for link in profileView.socialLinks %}
                             <a {% if loop.first %}id="piw-link"{% endif %} class="profile-website" href="{{ link.url }}" target="_blank" rel="noopener noreferrer"><p>{{ link.label|default(link.url) }}</p><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6v2H5v12h12v-6zM13 3v2h4.586l-7.793 7.793l1.414 1.414L19 6.414V11h2V3z"/></svg></a>
                         {% endfor %}
                     </div>
+                    {{ pagination.section(profileView, 'socialLinks', 'pi-website', '') }}
                     {% endif %}
-                    <div id="pi-stats"><p><span>{{ profileView.publicProjectCount }}</span> openbare projecten</p></div>
+                    <div id="pi-stats">
+                        <p><span>{{ profileView.publicProjectCount }}</span> openbare projecten{% if profileView.sections.skills %} · <span>{{ profileView.pagination.skills.total }}</span> vaardigheden{% endif %}{% if profileView.sections.certificates %} · <span>{{ profileView.pagination.certificates.total }}</span> certificeringen{% endif %}</p>
+                    </div>
                     <div id="pi-btns">
                         <a href="#profile-projects" id="pib-projects"><span>Bekijk projecten</span></a>
                         {% if profileView.canEdit %}<a href="{{ path('account.modify') }}"><span>Profiel bewerken</span></a>{% endif %}
@@ -92,13 +96,13 @@
             <section id="about" class="section">
                 <h2 id="a-title">Over</h2>
                 <p id="a-descr" class="profile-biography">{{ profileView.biography|default('Er is nog geen biografie toegevoegd.')|nl2br }}</p>
-                {% if profileView.skills is not empty %}<div id="top-skills">
+                {% if profileView.topSkills is not empty %}<div id="top-skills">
                     <figure id="ts-icon">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="m19.467 8.694l.246-.566a4.36 4.36 0 0 1 2.22-2.25l.759-.339a.53.53 0 0 0 0-.963l-.717-.319a4.37 4.37 0 0 1-2.251-2.326l-.253-.611a.506.506 0 0 0-.942 0l-.253.61a4.37 4.37 0 0 1-2.25 2.327l-.718.32a.53.53 0 0 0 0 .962l.76.338a4.36 4.36 0 0 1 2.219 2.251l.246.566c.18.414.753.414.934 0M5 6a1 1 0 0 0-.8.4l-3 4a1 1 0 0 0 .057 1.269l9 10a1 1 0 0 0 1.486 0l9-10l-1.486-1.338L11 19.505l-7.707-8.563L5.5 8H14V6z"/></svg>
                     </figure>
                     <div id="ts-content">
                         <p id="ts-title">Top skills</p>
-                        <p>{{ profileView.skills|slice(0, 5)|map(skill => skill.name)|join(' • ') }}</p>
+                        <p>{{ profileView.topSkills|map(skill => skill.name)|join(' • ') }}</p>
                     </div>
                 </div>
             {% endif %}</section>
@@ -121,7 +125,7 @@
                             </figure>
 
                             <div class="ei-content">
-                                {% if experience.positions|length > 1 %}
+                                {% if experience.total > 1 %}
                                     <div class="ei-company">
                                         <h3>{{ experience.company }}</h3>
                                         {% if experience.duration|default('') %}<p class="ei-muted">{{ experience.duration }}</p>{% endif %}
@@ -132,9 +136,9 @@
                                         {% for position in experience.positions %}
                                             <div class="ei-position">
                                                 <h4>{{ position.title }}</h4>
-                                                {% if position.type %}<p>{{ position.type }}</p>{% endif %}
+                                                {% if position.type|default(null) %}<p>{{ position.type }}</p>{% endif %}
                                                 <p class="ei-muted">{{ position.period }}</p>
-                                                {% if position.location %}
+                                                {% if position.location|default(null) %}
                                                     <p class="ei-muted">{{ position.location }}</p>
                                                 {% endif %}
                                                 {% if position.description %}
@@ -146,22 +150,20 @@
                                 {% else %}
                                     {% set position = experience.positions|first %}
                                     <h3>{{ position.title }}</h3>
-                                    <p>{{ experience.company }}{% if position.type %} · {{ position.type }}{% endif %}</p>
+                                    <p>{{ experience.company }}{% if position.type|default(null) %} · {{ position.type }}{% endif %}</p>
                                     <p class="ei-muted">{{ position.period }}</p>
-                                    {% if position.location %}<p class="ei-muted">{{ position.location }}</p>{% endif %}
+                                    {% if position.location|default(null) %}<p class="ei-muted">{{ position.location }}</p>{% endif %}
                                     {% if position.description %}
                                         <p class="ei-description">{{ position.description|nl2br }}</p>
                                     {% endif %}
                                 {% endif %}
+                                {{ pagination.section(profileView, experience.paginationKey, 'experience', '') }}
                             </div>
                         </article>
                     {% else %}<p class="profile-empty">Er is nog geen werkervaring toegevoegd.</p>
                     {% endfor %}
                 </div>
-                <a class="e-footer" href="#e-list" data-profile-toggle="e-list">
-                    <p>Alle werkervaring weergeven</p>
-                    <span aria-hidden="true">→</span>
-                </a>
+                {{ pagination.section(profileView, 'experience', 'experience', 'e-footer') }}
             </section>
             {% endif %}
 
@@ -170,7 +172,7 @@
                 <h2 id="edu-title">Onderwijs</h2>
 
                 {% set educations = profileView.education|map(education => {
-    school: education.school, degree: education.degree, fieldOfStudy: education.fieldOfStudy, logo: education.logo, skills: '',
+    school: education.school, degree: education.degree, fieldOfStudy: education.fieldOfStudy, logo: education.logo,
     period: education.startDate|date('m-Y') ~ ' – ' ~ (education.endDate ? education.endDate|date('m-Y') : 'heden'),
     description: education.description
 }) %}
@@ -196,7 +198,7 @@
                                     <p class="edui-description">{{ education.description|nl2br }}</p>
                                 {% endif %}
 
-                                {% if education.skills %}
+                                {% if education.skills|default(null) %}
                                     <p class="edui-skills">
                                         <strong>Vaardigheden:</strong> {{ education.skills }}
                                     </p>
@@ -206,19 +208,16 @@
                     {% else %}<p class="profile-empty">Er zijn nog geen opleidingen toegevoegd.</p>
                     {% endfor %}
                 </div>
-                <a class="edu-footer" href="#edu-list" data-profile-toggle="edu-list">
-                    <p>Alle opleidingen weergeven</p>
-                    <span aria-hidden="true">→</span>
-                </a>
+                {{ pagination.section(profileView, 'education', 'education', 'edu-footer') }}
             </section>
             {% endif %}
 
             {% if profileView.sections.certificates %}
             <section id="licenses" class="section">
-                <h2 id="l-title">Licenties en certificeringen ({{ profileView.certificates|length }})</h2>
+                <h2 id="l-title">Licenties en certificeringen ({{ profileView.pagination.certificates.total }})</h2>
 
                 {% set certificates = profileView.certificates|map(certificate => {
-    title: certificate.title, issuer: certificate.issuer, logo: '',
+    title: certificate.title, issuer: certificate.issuer,
     issued: certificate.issuedOn ? certificate.issuedOn|date('m-Y') : '',
     expires: certificate.expiresOn ? certificate.expiresOn|date('m-Y') : '',
     credential: certificate.credential, url: certificate.url
@@ -228,7 +227,7 @@
                     {% for certificate in certificates %}
                         <article class="l-item">
                             <figure class="li-logo">
-                                {% if certificate.logo %}
+                                {% if certificate.logo|default(null) %}
                                     <img src="{{ certificate.logo }}" alt="{{ certificate.issuer }}">
                                 {% else %}
                                     <span>{{ certificate.issuer|slice(0, 1) }}</span>
@@ -258,18 +257,15 @@
                     {% else %}<p class="profile-empty">Er zijn nog geen certificaten toegevoegd.</p>
                     {% endfor %}
                 </div>
-                <a class="l-footer" href="#l-list" data-profile-toggle="l-list">
-                    <p>Alle certificeringen weergeven</p>
-                    <span aria-hidden="true">→</span>
-                </a>
+                {{ pagination.section(profileView, 'certificates', 'licenses', 'l-footer') }}
             </section>
             {% endif %}
 
             {% if profileView.sections.skills %}
             <section id="skills" class="section">
-                <h2 id="s-title">Vaardigheden ({{ profileView.skills|length }})</h2>
+                <h2 id="s-title">Vaardigheden ({{ profileView.pagination.skills.total }})</h2>
 
-                {% set profileSkills = profileView.skills|map(skill => {name: skill.name, context: '', endorsements: 0}) %}
+                {% set profileSkills = profileView.skills %}
 
                 <div id="s-list" class="profile-skill-list">
                     {% for skill in profileSkills %}
@@ -283,7 +279,7 @@
                                 </div>
                             {% endif %}
 
-                            {% if skill.endorsements > 0 %}
+                            {% if skill.endorsements|default(null) is not null %}
                                 <p class="si-endorsements">
                                     {{ skill.endorsements }} onderschrijvingen
                                 </p>
@@ -292,10 +288,7 @@
                     {% else %}<p class="profile-empty">Er zijn nog geen vaardigheden toegevoegd.</p>
                     {% endfor %}
                 </div>
-                <a class="s-footer" href="#s-list" data-profile-toggle="s-list">
-                    <p>Alle {{ profileView.skills|length }} vaardigheden weergeven</p>
-                    <span aria-hidden="true">→</span>
-                </a>
+                {{ pagination.section(profileView, 'skills', 'skills', 's-footer') }}
             </section>
             {% endif %}
 
@@ -308,9 +301,9 @@
                 </ul>
                 {% if profileView.projectPages > 1 %}
                     <nav class="profile-project-pagination" aria-label="Paginering openbare projecten">
-                        {% if profileView.projectPage > 1 %}<a rel="prev" href="{{ path('main.profile', {slug: profileView.username, projects_page: profileView.projectPage - 1}) }}#profile-projects">Vorige</a>{% endif %}
+                        {% if profileView.projectPage > 1 %}<a rel="prev" href="{{ path('main.profile', app.request.query.all|merge({slug: profileView.username, projects_page: profileView.projectPage - 1})) }}#profile-projects">Vorige</a>{% endif %}
                         <span>Pagina {{ profileView.projectPage }} van {{ profileView.projectPages }}</span>
-                        {% if profileView.projectPage < profileView.projectPages %}<a rel="next" href="{{ path('main.profile', {slug: profileView.username, projects_page: profileView.projectPage + 1}) }}#profile-projects">Volgende</a>{% endif %}
+                        {% if profileView.projectPage < profileView.projectPages %}<a rel="next" href="{{ path('main.profile', app.request.query.all|merge({slug: profileView.username, projects_page: profileView.projectPage + 1})) }}#profile-projects">Volgende</a>{% endif %}
                     </nav>
                 {% endif %}
             </section>
@@ -323,8 +316,9 @@
                 {% set givenRecommendations = profileView.givenRecommendations %}
 
                 <div id="r-tabs">
-                    <input type="radio" name="recommendation-tab" id="rt-received" checked>
-                    <input type="radio" name="recommendation-tab" id="rt-given">
+                    {% set showGiven = app.request.query.get('recommendation_tab') == 'given' or (app.request.query.get('recommendation_tab') is null and profileView.pagination.givenRecommendations.page > 1) %}
+                    <input type="radio" name="recommendation-tab" id="rt-received" {% if not showGiven %}checked{% endif %}>
+                    <input type="radio" name="recommendation-tab" id="rt-given" {% if showGiven %}checked{% endif %}>
 
                     <div id="rt-navigation">
                         <label for="rt-received">Ontvangen</label>
@@ -349,6 +343,7 @@
                         {% else %}
                             <p class="r-empty">Er zijn nog geen ontvangen aanbevelingen.</p>
                         {% endfor %}
+                        {{ pagination.section(profileView, 'receivedRecommendations', 'recommendations', '') }}
                     </div>
 
                     <div id="rt-given-content" class="rt-content">
@@ -368,6 +363,7 @@
                         {% else %}
                             <p class="r-empty">Er zijn nog geen gegeven aanbevelingen.</p>
                         {% endfor %}
+                        {{ pagination.section(profileView, 'givenRecommendations', 'recommendations', '') }}
                     </div>
                 </div>
             </section>
@@ -375,7 +371,7 @@
 
         <section id="suggestions">
             <section id="more-profiles-for-you" class="section">
-                <h3>Meer profielen voor jou</h3>
+                <h3>Andere openbare profielen</h3>
                 {% set suggestedProfiles = profileView.suggestions|slice(0, 3) %}
 
                 <div class="suggestion-list">
@@ -405,7 +401,7 @@
             </section>
 
             <section id="people-you-may-know" class="section">
-                <h3>Personen die jij wellicht kent</h3>
+                <h3>Meer openbare profielen</h3>
                 {% set peopleYouMayKnow = profileView.suggestions|slice(3, 3) %}
 
                 <div class="suggestion-list">

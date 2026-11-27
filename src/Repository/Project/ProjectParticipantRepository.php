@@ -2,6 +2,8 @@
 
 namespace App\Repository\Project;
 
+use App\Security\ProjectParticipation;
+
 use App\Entity\Account\Profile;
 use App\Entity\Project\Project;
 use App\Entity\Project\ProjectParticipant;
@@ -21,53 +23,40 @@ class ProjectParticipantRepository extends ServiceEntityRepository
         parent::__construct($registry, ProjectParticipant::class);
     }
 
-    public function findActiveParticipant(
-        Project $project,
-        Profile $profile
-    ): ?ProjectParticipant
-    {
-        return $this->createQueryBuilder('participant')
-            ->andWhere('participant.project = :project')
-            ->andWhere('participant.profile = :profile')
-            ->andWhere('participant.joinedAt IS NOT NULL')
-            ->andWhere('participant.leftAt IS NULL')
-            ->setParameter('project', $project->getId(), 'ulid')
-            ->setParameter('profile', $profile->getId(), 'ulid')
-            ->getQuery()
-            ->getOneOrNullResult();
-    }
-    public function findActiveParticipantsByProjectAndProfile(Project $project, Profile $profile): array
+    private function activeFor(Project $project, Profile $profile): \Doctrine\ORM\QueryBuilder
     {
         return $this->createQueryBuilder('pp')
-            ->andWhere('pp.project = :project')
-            ->andWhere('pp.profile = :profile')
-            ->andWhere('pp.leftAt IS NULL')
-            ->andWhere('pp.joinedAt IS NOT NULL')
-            ->setParameter('project', $project->getId(), 'ulid')
-            ->setParameter('profile', $profile->getId(), 'ulid')
-            ->orderBy('pp.joinedAt', 'DESC')
-            ->getQuery()
-            ->getResult();
+            ->innerJoin('pp.status', 'activeStatus')
+            ->innerJoin('pp.profile', 'activeProfile')->innerJoin('activeProfile.account', 'activeAccount')
+            ->andWhere('pp.project = :project')->andWhere('pp.profile = :profile')
+            ->andWhere('pp.joinedAt IS NOT NULL')->andWhere('pp.leftAt IS NULL')
+            ->andWhere('activeProfile.deletedAt IS NULL')->andWhere('activeAccount.deletedAt IS NULL')
+            ->andWhere('LOWER(activeStatus.scope) = :scope')->andWhere('LOWER(activeStatus.name) IN (:names)')
+            ->setParameter('scope', ProjectParticipation::SCOPE)
+            ->setParameter('names', ProjectParticipation::ACTIVE_NAMES)
+            ->setParameter('project', $project->getId(), 'ulid')->setParameter('profile', $profile->getId(), 'ulid');
+    }
+
+    public function findActiveParticipant(Project $project, Profile $profile): ?ProjectParticipant
+    {
+        return $this->findLatestActiveParticipantByProjectAndProfile($project, $profile);
+    }
+
+    public function findActiveParticipantsByProjectAndProfile(Project $project, Profile $profile): array
+    {
+        return $this->activeFor($project, $profile)->orderBy('pp.joinedAt', 'DESC')->addOrderBy('pp.id', 'DESC')
+            ->getQuery()->getResult();
     }
 
     public function findLatestActiveParticipantByProjectAndProfile(Project $project, Profile $profile): ?ProjectParticipant
     {
-        return $this->createQueryBuilder('pp')
-            ->andWhere('pp.project = :project')
-            ->andWhere('pp.profile = :profile')
-            ->andWhere('pp.leftAt IS NULL')
-            ->andWhere('pp.joinedAt IS NOT NULL')
-            ->setParameter('project', $project->getId(), 'ulid')
-            ->setParameter('profile', $profile->getId(), 'ulid')
-            ->orderBy('pp.joinedAt', 'DESC')
-            ->setMaxResults(1)
-            ->getQuery()
-            ->getOneOrNullResult();
+        return $this->activeFor($project, $profile)->orderBy('pp.joinedAt', 'DESC')->addOrderBy('pp.id', 'DESC')
+            ->setMaxResults(1)->getQuery()->getOneOrNullResult();
     }
 
     public function isActiveParticipant(Project $project, Profile $profile): bool
     {
-        return $this->findActiveParticipantsByProjectAndProfile($project, $profile) !== [];
+        return (int) $this->activeFor($project, $profile)->select('COUNT(pp.id)')->getQuery()->getSingleScalarResult() > 0;
     }
 
     /**
@@ -85,7 +74,8 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('application.project = :project')
             ->andWhere('application.deletedAt IS NULL')
             ->setParameter('project', $project->getId(), 'ulid')
-            ->orderBy('application.createdAt', 'DESC')
+            ->orderBy('application.lastModified', 'DESC')
+            ->addOrderBy('application.id', 'DESC')
             ->getQuery()
             ->getResult();
     }
@@ -106,7 +96,7 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('application.id = :id')
             ->andWhere('application.project = :project')
             ->andWhere('application.deletedAt IS NULL')
-            ->setParameter('id', new Ulid($applicationId), 'ulid')
+            ->setParameter('id', Ulid::fromString($applicationId), 'ulid')
             ->setParameter('project', $project->getId(), 'ulid')
             ->getQuery();
 

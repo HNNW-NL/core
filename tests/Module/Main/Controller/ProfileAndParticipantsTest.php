@@ -104,7 +104,8 @@ final class ProfileAndParticipantsTest extends WebTestCase
         $this->persist($application);
         $skill = (new Skill())->setName('Databasevaardigheid-'.$this->runId)->setSlug('skill-'.$this->runId)->setCategory('Development');
         $this->persist($skill);
-        $this->persist((new ProfileSkill())->setProfile($this->owner->getProfile())->setSkill($skill));
+        $this->persist((new ProfileSkill())->setProfile($this->owner->getProfile())->setSkill($skill)
+            ->setProficiencyLevel(\App\Enum\SkillProficiencyLevel::ADVANCED)->setYearsOfExperience(3));
         $this->persist((new ProfileExperience())->setProfile($this->owner->getProfile())->setJobTitle('Private werkervaring')
             ->setOrganisation($org)
             ->setExternalOrganisationName('Voorbeeldbedrijf')->setStartDate(new \DateTimeImmutable('2024-01-01')));
@@ -128,14 +129,16 @@ final class ProfileAndParticipantsTest extends WebTestCase
         try {
             $em = static::getContainer()->get(EntityManagerInterface::class);
             $em->clear();
-            foreach ($this->owned as [$class, $id]) {
-                if ($class === ProjectParticipant::class && ($entity = $em->find($class, $id)) !== null) {
-                    $em->remove($entity);
-                }
-            }
-            $em->flush();
-            $em->clear();
-            foreach (array_reverse($this->owned) as [$class, $id]) {
+            // Foreign-key dependency order, independent of when each unique fixture was created.
+            $order = array_flip([
+                ProjectParticipant::class, \App\Entity\Account\Review::class, ProjectApplication::class, ProjectRole::class,
+                \App\Entity\Account\ProfileSocialLink::class, \App\Entity\Account\ProfileCertification::class,
+                \App\Entity\Account\ProfileEducation::class, ProfileExperience::class, ProfileSkill::class,
+                Project::class, Organisation::class, Profile::class, AccountSetting::class, Account::class, Skill::class, Status::class,
+            ]);
+            $records = $this->owned;
+            usort($records, static fn ($a, $b): int => ($order[$a[0]] ?? 0) <=> ($order[$b[0]] ?? 0));
+            foreach ($records as [$class, $id]) {
                 $entity = $em->find($class, $id);
                 if ($entity !== null) { $em->remove($entity); $em->flush(); }
             }
@@ -143,6 +146,204 @@ final class ProfileAndParticipantsTest extends WebTestCase
             $this->owned = [];
             parent::tearDown();
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['send', 'Ingediend'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['accepted', 'Geaccepteerd'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['rejected', 'Afgewezen'])]
+    public function testApplicationLabelsAndFiltersRequireTheSameScope(string $name, string $label): void
+    {
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
+        $service = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        $repository = static::getContainer()->get(\App\Repository\Project\AccountApplicationRepository::class);
+        foreach (['ProjectApplication', 'pRoJeCtApPlIcAtIoN', 'ProjectParticipant'] as $scope) {
+            $application->setStatus($this->fixtureStatus($scope, $name));
+            $this->em->flush();
+            $valid = strcasecmp($scope, 'ProjectApplication') === 0;
+            self::assertSame($valid ? $label : 'Onbekend', $service->label($application));
+            self::assertSame($valid ? 1 : 0, $repository->pageForProfile($this->outsider->getProfile(), $label, 1)['total']);
+        }
+    }
+
+    public function testProfileSectionsArePaginatedAndOnlyFeaturedSkillsAreHighlighted(): void
+    {
+        $profile = $this->owner->getProfile();
+        $service = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class);
+        self::assertSame([], $service->load($this->owner->getUsername(), $this->owner)['topSkills']);
+        for ($i = 0; $i < 7; ++$i) {
+            $this->persist((new ProfileExperience())->setProfile($profile)->setJobTitle('Functie '.$i)
+                ->setExternalOrganisationName('Werkgever '.$i)->setStartDate(new \DateTimeImmutable('2025-01-01')));
+            $this->persist((new \App\Entity\Account\ProfileEducation())->setProfile($profile)
+                ->setInstitutionName('School '.$i)->setStartDate(new \DateTimeImmutable('2025-01-01')));
+            $this->persist((new \App\Entity\Account\ProfileCertification())->setProfile($profile)->setName('Certificaat '.$i)->setIssuer('Instelling'));
+            $this->persist((new \App\Entity\Account\ProfileSocialLink())->setProfile($profile)
+                ->setLabel('Website '.$i)->setUrl('https://example.test/'.$i));
+            $skill = (new Skill())->setName('Vaardigheid '.$i.'-'.$this->runId)->setSlug('page-skill-'.$i.'-'.$this->runId)->setCategory('Development');
+            $this->persist($skill);
+            $record = (new ProfileSkill())->setProfile($profile)->setSkill($skill);
+            if ($i === 6) { $record->feature(); }
+            $this->persist($record);
+        }
+        $this->em->flush();
+        $sections = ['experience', 'education', 'certificates', 'skills', 'socialLinks'];
+        $first = $service->load($this->owner->getUsername(), $this->owner);
+        $second = $service->load($this->owner->getUsername(), $this->owner, 1, array_fill_keys($sections, 2));
+        foreach ($sections as $section) {
+            self::assertCount(5, $first[$section], $section);
+            self::assertCount(3, $second[$section], $section);
+            self::assertEquals(['total' => 8, 'page' => 2, 'pages' => 2], $second['pagination'][$section]);
+            self::assertSame([], array_intersect(array_map('serialize', $first[$section]), array_map('serialize', $second[$section])));
+        }
+        self::assertSame([['name' => 'Vaardigheid 6-'.$this->runId]], $first['topSkills']);
+        self::assertSame($first['topSkills'], $second['topSkills']);
+        self::assertEquals($second, $service->load($this->owner->getUsername(), $this->owner, 1, array_fill_keys($sections, PHP_INT_MAX)));
+        self::assertEquals($first, $service->load($this->owner->getUsername(), $this->owner, 1, array_fill_keys($sections, -1)));
+        $this->client->loginUser($this->owner);
+        $page = $this->client->request('GET', '/profile/'.$this->owner->getUsername().'?education_page=2&skills_page=1');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(5, '#s-list article');
+        self::assertSelectorCount(3, '#edu-list article');
+        self::assertSelectorTextContains('#top-skills', 'Vaardigheid 6-');
+        self::assertSelectorTextNotContains('#top-skills', 'Databasevaardigheid');
+        $this->client->click($page->filter('#skills a[rel="next"]')->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(3, '#s-list article');
+        self::assertSelectorCount(3, '#edu-list article');
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $owner = $em->find(Account::class, $this->owner->getId());
+        $owner->getSetting()->setSectionVisibility(ProfileVisibilityPermission::SKILLS, VisibilityLevel::PRIVATE);
+        $em->flush();
+        $hidden = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class)->load($owner->getUsername(), null);
+        self::assertSame([], $hidden['skills']);
+        self::assertSame([], $hidden['topSkills']);
+        self::assertArrayNotHasKey('skills', $hidden['pagination']);
+    }
+
+    public function testSubmissionRefreshesAndRestoresTheExistingWithdrawnRecord(): void
+    {
+        $this->outsider->verifyEmail();
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
+        $application->setReviewerProfile($this->owner->getProfile())->setReview('Oud oordeel');
+        $application->markAsReviewed();
+        $this->em->flush();
+        // Simulate a committed concurrent change while the Identity Map still contains the old object.
+        $this->em->getConnection()->executeStatement('UPDATE project_applications SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id',
+            ['id' => $application->getId()], ['id' => 'ulid']);
+        self::assertNull($application->getDeletedAt());
+        $service = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        $submission = $service->submitWithResult($this->project, $this->outsider, $this->outsider->getProfile(), 'Een volledig nieuwe geldige motivatie.');
+        self::assertSame($application, $submission->application);
+        self::assertTrue($submission->created);
+        self::assertNull($application->getDeletedAt());
+        self::assertNull($application->getReviewedAt());
+        self::assertNull($application->getReviewerProfile());
+        self::assertNull($application->getReview());
+        self::assertSame('Ingediend', $service->label($application));
+        self::assertSame('Een volledig nieuwe geldige motivatie.', $application->getMotivation());
+        self::assertSame(1, $this->em->getRepository(ProjectApplication::class)->count(['project' => $this->project, 'profile' => $this->outsider->getProfile()]));
+        self::assertFalse($service->submitWithResult($this->project, $this->outsider, $this->outsider->getProfile(), 'Een dubbele geldige motivatie.')->created);
+    }
+
+    public function testConcurrentReviewIsRefreshedAndRejectedWithdrawalKeepsTheManagerOpen(): void
+    {
+        $this->outsider->verifyEmail();
+        $this->em->flush();
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
+        $this->em->getConnection()->executeStatement('UPDATE project_applications SET status_id = :status WHERE id = :id',
+            ['status' => $this->fixtureStatus('ProjectApplication', 'accepted')->getId(), 'id' => $application->getId()], ['status' => 'ulid', 'id' => 'ulid']);
+        $service = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        try {
+            $service->submitWithResult($this->project, $this->outsider, $this->outsider->getProfile(), 'Een geldige motivatie voor deze aanvraag.');
+            self::fail('An already reviewed request must not be resubmitted.');
+        } catch (\App\Module\Main\Exception\ProjectApplicationBlocked $exception) {
+            self::assertStringContainsString('behandeld', $exception->getMessage());
+        }
+        try {
+            $service->withdraw($application, $this->outsider->getProfile());
+            self::fail('An accepted request must not be withdrawn.');
+        } catch (\DomainException) {
+            self::assertTrue($this->em->isOpen());
+            self::assertSame('Geaccepteerd', $service->label($application));
+            self::assertNotNull($this->em->getRepository(ProjectApplication::class)->find($application->getId()));
+        }
+    }
+
+    public function testExperiencePaginationKeepsOrganisationGroupsTogether(): void
+    {
+        $profile = $this->owner->getProfile();
+        for ($i = 0; $i < 7; ++$i) {
+            $this->persist((new ProfileExperience())->setProfile($profile)->setOrganisation($this->project->getOwnerOrganisation())
+                ->setJobTitle('Groepsfunctie '.$i)->setStartDate(new \DateTimeImmutable('2026-01-01')));
+        }
+        for ($i = 0; $i < 6; ++$i) {
+            $this->persist((new ProfileExperience())->setProfile($profile)->setExternalOrganisationName('Andere werkgever '.$i)
+                ->setJobTitle('Andere functie '.$i)->setStartDate(new \DateTimeImmutable('2025-01-01')));
+        }
+        $this->em->flush();
+        $service = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class);
+        $first = $service->load($this->owner->getUsername(), $this->owner);
+        $second = $service->load($this->owner->getUsername(), $this->owner, 1, ['experience' => 2]);
+        self::assertSame(7, $first['pagination']['experience']['total']);
+        self::assertCount(5, $first['experienceGroups']);
+        self::assertCount(2, $second['experienceGroups']);
+        $group = $first['experienceGroups'][0];
+        self::assertSame('Projectorganisatie', $group['company']);
+        self::assertSame(8, $group['total']);
+        self::assertCount(5, $group['positions']);
+        self::assertNotContains('Projectorganisatie', array_column($second['experienceGroups'], 'company'));
+        $more = $service->load($this->owner->getUsername(), $this->owner, 1, [$group['paginationKey'] => 2]);
+        self::assertCount(3, $more['experienceGroups'][0]['positions']);
+        self::assertSame($group['company'], $more['experienceGroups'][0]['company']);
+        $this->client->loginUser($this->owner);
+        $page = $this->client->request('GET', '/profile/'.$this->owner->getUsername());
+        self::assertResponseIsSuccessful();
+        $link = $page->filter('#experience .e-item:first-child nav a[rel="next"]')->link();
+        $this->client->click($link);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(3, '#experience .e-item:first-child .ei-position');
+    }
+
+    public function testRecommendationPrivacyIsAppliedBeforeCountingAndPagination(): void
+    {
+        $publicPerson = $this->account('public-reviewer', true)->getProfile();
+        foreach ([true, false] as $public) {
+            for ($i = 0; $i < ($public ? 6 : 12); ++$i) {
+                $other = $public ? $publicPerson : $this->outsider->getProfile();
+                foreach ([true, false] as $received) {
+                    $review = (new \App\Entity\Account\Review())->setProfile($received ? $this->owner->getProfile() : $other)
+                        ->setReviewerProfile($received ? $other : $this->owner->getProfile())->setProject($this->project)
+                        ->setStatus($this->fixtureStatus('review', 'active'))->setMessage(($public ? 'Zichtbaar ' : 'Verborgen ').$i);
+                    $review->makePublic();
+                    $this->persist($review);
+                }
+            }
+        }
+        $this->em->flush();
+        $service = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class);
+        $first = $service->load($this->owner->getUsername(), null);
+        $second = $service->load($this->owner->getUsername(), null, 1, ['receivedRecommendations' => 2, 'givenRecommendations' => 2]);
+        foreach (['receivedRecommendations', 'givenRecommendations'] as $key) {
+            self::assertSame(6, $first['pagination'][$key]['total']);
+            self::assertCount(5, $first[$key]);
+            self::assertCount(1, $second[$key]);
+            foreach ([...$first[$key], ...$second[$key]] as $review) {
+                self::assertStringStartsWith('Zichtbaar ', $review['text']);
+            }
+        }
+        $page = $this->client->request('GET', '/profile/'.$this->owner->getUsername().'?givenRecommendations_page=2');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, '#rt-given-content .r-item');
+        self::assertSelectorExists('#rt-given[checked]');
+        self::assertCount(1, $page->filter('#rt-received-content nav a[rel="next"]'));
+        self::assertStringNotContainsString('Verborgen ', $this->client->getResponse()->getContent());
+        $page = $this->client->click($page->filter('#rt-given-content nav a[rel="prev"]')->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#rt-given[checked]');
+        self::assertSelectorCount(5, '#rt-given-content .r-item');
+        $this->client->click($page->filter('#rt-received-content nav a[rel="next"]')->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#rt-received[checked]');
+        self::assertSelectorCount(1, '#rt-received-content .r-item');
     }
 
     public function testPublicProfileRespectsVisibilityAndDatabaseChanges(): void
@@ -165,6 +366,8 @@ final class ProfileAndParticipantsTest extends WebTestCase
         self::assertSelectorNotExists('link[href$="/profile-responsive.css"], link[href$="/profile-navigation.css"]');
         self::assertSelectorNotExists('a[href="/account/modify"]');
         self::assertSelectorTextContains('.profile-skill-list', 'Databasevaardigheid');
+        self::assertSelectorTextContains('.profile-skill-list .si-context', 'Gevorderd · 3 jaar ervaring');
+        self::assertSelectorNotExists('.si-endorsements');
         $html = $this->client->getResponse()->getContent();
         self::assertStringNotContainsString($this->owner->getEmail(), $html);
         self::assertStringNotContainsString('Private werkervaring', $html);
@@ -200,9 +403,10 @@ final class ProfileAndParticipantsTest extends WebTestCase
         self::assertSelectorExists('#education .edui-logo img[src="/uploads/organisation-logo.png"]');
         self::assertSelectorTextContains('#licenses', 'Certificaat uit database');
         self::assertSelectorTextContains('#licenses', 'Geldig tot 12-2030');
-        foreach (['.e-footer', '.edu-footer', '.l-footer', '.s-footer', '.suggestion-footer'] as $selector) {
+        foreach (['.suggestion-footer'] as $selector) {
             self::assertSelectorExists($selector);
         }
+        self::assertSelectorNotExists('.profile-project-pagination');
         foreach (['#pcin-name', '#pc-companies', '#experience', '#education', '#licenses', '#skills', '#recommendations'] as $selector) {
             self::assertSelectorExists('#profile '.$selector);
         }
@@ -404,11 +608,121 @@ final class ProfileAndParticipantsTest extends WebTestCase
         $this->em->flush();
         $voter = static::getContainer()->get(\App\Security\Voter\ProjectVoter::class);
         $token = new \Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken($this->member, 'main', $this->member->getRoles());
-        self::assertSame(1, $voter->vote($token, $this->project, ['PROJECT_VIEW']));
+        self::assertSame(-1, $voter->vote($token, $this->project, ['PROJECT_VIEW']));
         $this->client->loginUser($this->member);
         $this->client->request('GET', '/projects/'.$this->project->getSlug().'/participants');
         self::assertResponseStatusCodeSame(403);
         self::assertSelectorNotExists('.participant-card');
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['ProjectParticipant', 'active', true, false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['projectparticipant', 'actief', true, false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ProjectParticipant', 'inactive', true, false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ProjectApplication', 'active', true, false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ProjectParticipant', 'active', false, false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ProjectParticipant', 'active', true, true, false])]
+    public function testActiveMembershipDefinitionIsConsistent(string $scope, string $status, bool $joined, bool $left, bool $allowed): void
+    {
+        $candidate = $this->account('rights-matrix', false);
+        $role = $this->em->getRepository(ProjectRole::class)->findOneBy(['project' => $this->project, 'name' => 'Developer']);
+        $participant = (new ProjectParticipant())->setProject($this->project)->setProfile($candidate->getProfile())->setRole($role)
+            ->setStatus($this->fixtureStatus($scope, $status));
+        if ($joined) { $participant->join(); }
+        if ($left) { $participant->leave(); }
+        $this->persist($participant);
+        $this->em->flush();
+        $repository = static::getContainer()->get(\App\Repository\Project\ProjectParticipantRepository::class);
+        self::assertSame($allowed, $repository->isActiveParticipant($this->project, $candidate->getProfile()));
+        self::assertCount($allowed ? 1 : 0, $repository->findActiveParticipantsByProjectAndProfile($this->project, $candidate->getProfile()));
+        self::assertSame($allowed, $repository->findLatestActiveParticipantByProjectAndProfile($this->project, $candidate->getProfile()) !== null);
+        $token = new \Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken($candidate, 'main', $candidate->getRoles());
+        self::assertSame($allowed ? 1 : -1, static::getContainer()->get(\App\Security\Voter\ProjectVoter::class)->vote($token, $this->project, ['PROJECT_VIEW']));
+        $this->client->loginUser($candidate);
+        $this->client->request('GET', '/projects/'.$this->project->getSlug().'/participants');
+        self::assertResponseStatusCodeSame($allowed ? 200 : 403);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['unverified'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['owner'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['closed'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['expired'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['private'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['wrong-scope'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['active'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['inactive'])]
+    public function testGetAndBothSubmissionServicesUseTheSameRules(string $scenario): void
+    {
+        $candidate = $this->account('eligibility', false);
+        if ($scenario !== 'unverified') { $candidate->verifyEmail(); }
+        if ($scenario === 'owner') { $this->project->setOwnerAccount($candidate); }
+        if ($scenario === 'closed') { $this->project->setStatus($this->fixtureStatus('project', 'closed')); }
+        if ($scenario === 'wrong-scope') { $this->project->setStatus($this->fixtureStatus('ProjectApplication', 'active')); }
+        if ($scenario === 'expired') { $this->project->setEndDate(new \DateTimeImmutable('-1 day')); }
+        if ($scenario === 'private') { $this->project->setVisibility('private'); }
+        if (in_array($scenario, ['active', 'inactive'], true)) {
+            $participant = (new ProjectParticipant())->setProject($this->project)->setProfile($candidate->getProfile())
+                ->setStatus($this->fixtureStatus('ProjectParticipant', $scenario));
+            $participant->join(); $this->persist($participant);
+        }
+        $this->em->flush();
+        $central = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        $facade = static::getContainer()->get(\App\Module\Main\Service\ProjectApplyService::class);
+        $handler = static::getContainer()->get(\App\Module\Main\Handler\ProjectApplyHandler::class);
+        $blocked = $central->check($this->project, $candidate->getProfile());
+        self::assertSame($blocked?->status, $facade->check($this->project, $candidate->getProfile())?->status);
+        self::assertSame($blocked?->message, $handler->check($this->project, $candidate->getProfile())?->message);
+        self::assertSame($scenario === 'inactive', $blocked === null);
+        $dto = new \App\Module\Main\DTO\ProjectApplyDto(); $dto->motivation = 'Een geldige motivatie voor de centrale controle.';
+        $result = $facade->apply($this->project, $candidate->getProfile(), $dto);
+        self::assertSame($scenario === 'inactive', $result->isSuccessful());
+        if ($scenario === 'unverified') {
+            self::assertSame(\App\Module\Main\DTO\ProjectApplyStatus::EmailNotVerified, $result->status);
+        }
+        if ($result->isSuccessful()) { $this->owned[] = [ProjectApplication::class, $result->application->getId()]; }
+        self::assertSame($scenario === 'inactive' ? 1 : 0,
+            $this->em->getRepository(ProjectApplication::class)->count(['project' => $this->project, 'profile' => $candidate->getProfile()]));
+        if (in_array($scenario, ['unverified', 'closed', 'expired', 'wrong-scope', 'inactive'], true)) {
+            $this->client->loginUser($candidate);
+            $page = $this->client->request('GET', '/projects/'.$this->project->getSlug().'/apply');
+            self::assertResponseIsSuccessful();
+            self::assertCount(0, $page->filter('form[name="project_apply"]'));
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['accept'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['reject'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['withdraw'])]
+    public function testDecisionsAndAccessStaySynchronized(string $decision): void
+    {
+        $this->fixtureStatus('ProjectApplication', 'rejected');
+        $former = $this->em->getRepository(ProjectParticipant::class)->findOneBy(['project' => $this->project, 'profile' => $this->outsider->getProfile()]);
+        $former->setRole($this->em->getRepository(ProjectRole::class)->findOneBy(['project' => $this->project, 'name' => 'Developer']));
+        $this->em->flush();
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['project' => $this->project, 'profile' => $this->outsider->getProfile()]);
+        $workflow = static::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class);
+        if ($decision === 'accept') {
+            self::assertTrue($workflow->acceptApplication($this->project, (string) $application->getId(), $this->owner->getProfile())['success']);
+            self::assertFalse($workflow->acceptApplication($this->project, (string) $application->getId(), $this->owner->getProfile())['success']);
+        } elseif ($decision === 'reject') {
+            self::assertTrue($workflow->rejectApplication($this->project, (string) $application->getId(), 'Niet passend voor dit project.', $this->owner->getProfile())['success']);
+        } else {
+            static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class)->withdraw($application, $this->outsider->getProfile());
+        }
+        self::assertSame(1, $this->em->getRepository(ProjectParticipant::class)->count(['project' => $this->project, 'profile' => $this->outsider->getProfile()]));
+        $repository = static::getContainer()->get(\App\Repository\Project\ProjectParticipantRepository::class);
+        self::assertSame($decision === 'accept', $repository->isActiveParticipant($this->project, $this->outsider->getProfile()));
+        $token = new \Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken($this->outsider, 'main', $this->outsider->getRoles());
+        $voter = static::getContainer()->get(\App\Security\Voter\ProjectVoter::class);
+        self::assertSame($decision === 'accept' ? 1 : -1, $voter->vote($token, $this->project, ['PROJECT_VIEW']));
+        $page = static::getContainer()->get(\App\Module\Main\Service\ProjectParticipantsService::class)->load($this->project, $this->owner);
+        self::assertSame($decision === 'accept' ? 2 : 1, $page['total']);
+        $label = match ($decision) { 'accept' => 'Geaccepteerd', 'reject' => 'Afgewezen', default => 'Ingetrokken' };
+        self::assertSame(1, static::getContainer()->get(\App\Repository\Project\AccountApplicationRepository::class)
+            ->pageForProfile($this->outsider->getProfile(), $label, 1)['total']);
+        if ($decision === 'accept') {
+            $former->leave(); $this->em->flush();
+            self::assertSame(-1, $voter->vote($token, $this->project, ['PROJECT_VIEW']));
+        }
     }
 
     public function testPrivateParticipantOnlyExposesProjectDisplayNameAndRoles(): void
