@@ -1,0 +1,22 @@
+{% extends 'layouts/org.base.html.twig' %}
+
+{# Page title meta tag #}
+{% block title %}Organisatiepaneel{% endblock %}
+
+{# CSS #}
+{% block stylesheets %}{% endblock %}
+
+{# JavaScript #}
+{% block javascript %}{% endblock %}
+
+{# Page content #}
+{% block body %}
+    <h1>Organisatiepaneel</h1>
+    <p>Kies een onderdeel:</p>
+    <nav>
+        <a href="{{ path('org.projects') }}">Projecten</a>
+        <a href="{{ path('org.jobs.home') }}">Vacatures</a>
+        <a href="{{ path('org.events.home') }}">Evenementen</a>
+        <a href="{{ path('org.staff') }}">Medewerkers</a>
+    </nav>
+{% endblock %}

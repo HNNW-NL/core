@@ -1,0 +1,114 @@
+<?php
+
+namespace App\Entity\Auth;
+
+use App\Entity\Account\Account;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Bridge\Doctrine\Types\UlidType;
+use Symfony\Component\Uid\Ulid;
+
+#[ORM\Entity]
+#[ORM\Table(name: 'reset_password_tokens')]
+#[ORM\HasLifecycleCallbacks]
+class ResetPasswordToken
+{
+    // Columns
+
+    #[ORM\Id]
+    #[ORM\Column(name: 'id', type: UlidType::NAME, unique: true)]
+    private Ulid $id;
+
+    #[ORM\ManyToOne(inversedBy: "resetPasswordTokens")]
+    #[ORM\JoinColumn(name: 'account_id', nullable: false)]
+    private ?Account $account = null;
+
+    #[ORM\Column(name: 'token_hash', length: 255, unique: true)]
+    private ?string $tokenHash = null;
+
+    #[ORM\Column(name: 'is_used', type: 'boolean')]
+    private bool $isUsed = false;
+
+    #[ORM\Column(name: 'expires_at', type: 'datetime_immutable')]
+    private \DateTimeImmutable $expiresAt;
+
+
+    // Reverse FKs
+
+    /* Insert reverse FKs here */
+
+
+    // Functions
+
+    public function __construct()
+    {
+        $this->id = new Ulid();
+    }
+
+    public function getId(): Ulid
+    {
+        return $this->id;
+    }
+
+    #[ORM\PrePersist]
+    public function onCreate(): void
+    {
+        $this->expiresAt = $this->id->getDateTime()->modify('+20 minutes');
+    }
+
+    public function markAsUsed(): void
+    {
+        $this->isUsed = true;
+    }
+
+    public function markAsUnused(): void
+    {
+        $this->isUsed = false;
+    }
+
+    public function refreshExpiration(): void
+    {
+        $this->expiresAt = (new \DateTimeImmutable())->modify('+20 minutes');
+    }
+
+
+    /// Getters & Setters Functions
+
+    public function getAccount(): ?Account
+    {
+        return $this->account;
+    }
+
+    public function setAccount(?Account $account): static
+    {
+        $this->account = $account;
+
+        return $this;
+    }
+
+    public function getTokenHash(): ?string
+    {
+        return $this->tokenHash;
+    }
+
+    public function setTokenHash(?string $tokenHash): static
+    {
+        $this->tokenHash = $tokenHash;
+
+        return $this;
+    }
+
+    public function isUsed(): bool
+    {
+        return $this->isUsed;
+    }
+
+    public function getCreatedAt(): \DateTimeImmutable
+    {
+        return $this->id->getDateTime();
+    }
+
+    public function getExpiresAt(): \DateTimeImmutable
+    {
+        return $this->expiresAt;
+    }
+}

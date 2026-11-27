@@ -1,0 +1,205 @@
+<?php
+
+namespace App\Entity\Project;
+
+use App\Entity\Account\Profile;
+use App\Entity\Common\Status;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Bridge\Doctrine\Types\UlidType;
+use Symfony\Component\Uid\Ulid;
+
+#[ORM\Entity]
+#[ORM\Table(name: 'package_tasks', uniqueConstraints: [
+    new ORM\UniqueConstraint(
+        name: 'uniq_work_package_task_scope',
+        columns: ['work_package_id', 'slug']
+    )
+])]
+#[ORM\HasLifecycleCallbacks]
+class PackageTask
+{
+    #[ORM\Id]
+    #[ORM\Column(name: 'id', type: UlidType::NAME, unique: true)]
+    private Ulid $id;
+
+    #[ORM\ManyToOne(inversedBy: 'workPackageTasks')]
+    #[ORM\JoinColumn(name: 'work_package_id', nullable: false)]
+    private ?WorkPackage $workPackage = null;
+
+    #[ORM\ManyToOne(inversedBy: 'workPackageTasks')]
+    #[ORM\JoinColumn(name: 'status_id', nullable: false)]
+    private ?Status $status = null;
+
+    #[ORM\Column(name: 'slug', length: 255)]
+    private ?string $slug = null;
+
+    #[ORM\Column(name: 'due_date', type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $dueDate = null;
+
+    #[ORM\Column(name: 'priority', length: 25)]
+    private string $priority = 'low';
+
+    #[ORM\Column(name: 'title', length: 255)]
+    private ?string $title = null;
+
+    #[ORM\Column(name: 'description', type: 'text', nullable: true)]
+    private ?string $description = null;
+
+    #[ORM\ManyToOne(inversedBy: 'assignedWorkPackageTasks')]
+    #[ORM\JoinColumn(name: 'assigned_profile_id', nullable: true)]
+    private ?Profile $assignedProfile = null;
+
+    #[ORM\Column(name: 'last_modified', type: 'datetime_immutable')]
+    private \DateTimeImmutable $lastModified;
+
+    #[ORM\Column(name: 'deleted_at', type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $deletedAt = null;
+
+    public function __construct()
+    {
+        $this->id = new Ulid();
+    }
+
+    public function getId(): Ulid
+    {
+        return $this->id;
+    }
+
+    #[ORM\PrePersist]
+    public function onCreate(): void
+    {
+        $this->lastModified = new \DateTimeImmutable();
+    }
+
+    #[ORM\PreUpdate]
+    public function onUpdate(): void
+    {
+        $this->lastModified = new \DateTimeImmutable();
+    }
+
+    public function clearDueDate(): void
+    {
+        $this->dueDate = null;
+    }
+
+    public function softDelete(): void
+    {
+        $this->deletedAt = new \DateTimeImmutable();
+    }
+
+    public function restore(): void
+    {
+        $this->deletedAt = null;
+    }
+
+    public function getWorkPackage(): ?WorkPackage
+    {
+        return $this->workPackage;
+    }
+
+    public function setWorkPackage(?WorkPackage $workPackage): static
+    {
+        $this->workPackage = $workPackage;
+
+        return $this;
+    }
+
+    public function getStatus(): ?Status
+    {
+        return $this->status;
+    }
+
+    public function setStatus(?Status $status): static
+    {
+        $this->status = $status;
+
+        return $this;
+    }
+
+    public function getSlug(): ?string
+    {
+        return $this->slug;
+    }
+
+    public function setSlug(?string $slug): static
+    {
+        $this->slug = $slug;
+
+        return $this;
+    }
+
+    public function getDueDate(): ?\DateTimeImmutable
+    {
+        return $this->dueDate;
+    }
+
+    public function setDueDate(?\DateTimeImmutable $dueDate): static
+    {
+        $this->dueDate = $dueDate;
+
+        return $this;
+    }
+
+    public function getPriority(): string
+    {
+        return $this->priority;
+    }
+
+    public function setPriority(string $priority): static
+    {
+        $this->priority = $priority;
+
+        return $this;
+    }
+
+    public function getTitle(): ?string
+    {
+        return $this->title;
+    }
+
+    public function setTitle(?string $title): static
+    {
+        $this->title = $title;
+
+        return $this;
+    }
+
+    public function getDescription(): ?string
+    {
+        return $this->description;
+    }
+
+    public function setDescription(?string $description): static
+    {
+        $this->description = $description;
+
+        return $this;
+    }
+
+    public function getAssignedProfile(): ?Profile
+    {
+        return $this->assignedProfile;
+    }
+
+    public function setAssignedProfile(?Profile $assignedProfile): static
+    {
+        $this->assignedProfile = $assignedProfile;
+
+        return $this;
+    }
+
+    public function getCreatedAt(): \DateTimeImmutable
+    {
+        return $this->id->getDateTime();
+    }
+
+    public function getLastModified(): \DateTimeImmutable
+    {
+        return $this->lastModified;
+    }
+
+    public function getDeletedAt(): ?\DateTimeImmutable
+    {
+        return $this->deletedAt;
+    }
+}

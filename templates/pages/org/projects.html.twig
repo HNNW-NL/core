@@ -1,0 +1,24 @@
+{% extends 'layouts/org.base.html.twig' %}
+
+{# Page title meta tag #}
+{% block title %}Projects{% endblock %}
+
+{# CSS #}
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset('assets/org/css/projects-view.css') }}">
+{% endblock %}
+
+{# JavaScript #}
+{% block javascript %}
+    {{ parent() }}
+{% endblock %}
+
+{# Page content #}
+{% block body %}
+
+        <h2>Projects - Overview</h2>
+        <p>Organization panel - projects overview page.</p>
+
+    {{ component('Org:ProjectsView') }}
+
+{% endblock %}
