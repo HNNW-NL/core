@@ -100,10 +100,10 @@ final class AccountsController extends AbstractController
         $rows = [];
         foreach ($pagination['items'] as $application) {
             $rows[] = ['application' => $application, 'label' => $service->label($application),
-                'withdrawable' => $application->getDeletedAt() === null && $application->getParticipant() === null && $service->pending($application)];
+                'withdrawable' => $application->getDeletedAt() === null && $service->pending($application)];
         }
         return $this->render('pages/account-centre/applications.html.twig', [
-            'profile' => $profile, 'rows' => $rows, 'filter' => $filter, 'pagination' => $pagination,
+            'rows' => $rows, 'filter' => $filter, 'pagination' => $pagination,
         ]);
     }
 
