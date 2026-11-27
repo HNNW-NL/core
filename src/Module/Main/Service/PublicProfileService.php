@@ -19,6 +19,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final readonly class PublicProfileService
 {
     public const PROJECT_PAGE_SIZE = 20;
+    public const RECOMMENDATION_PAGE_SIZE = 10;
 
     public function __construct(private EntityManagerInterface $em)
     {
@@ -60,8 +61,13 @@ final readonly class PublicProfileService
         return preg_match('~\Ahttps?://~i', $url) && filter_var($url, FILTER_VALIDATE_URL) ? $url : null;
     }
 
-    public function load(string $username, ?Account $viewer, int $requestedProjectPage = 1): array
-    {
+    public function load(
+        string $username,
+        ?Account $viewer,
+        int $requestedProjectPage = 1,
+        int $requestedReceivedPage = 1,
+        int $requestedGivenPage = 1,
+    ): array {
         $account = $this->em->getRepository(Account::class)->findOneBy(['username' => $username, 'deletedAt' => null]);
         $profile = $account?->getProfile();
         if ($profile === null || !$this->canView($profile, $viewer)) {
@@ -108,10 +114,11 @@ final readonly class PublicProfileService
             unset($experience);
             $groups = [];
             foreach ($data['experience'] as $experience) {
-                $company = $experience['organisationName'] ?: $experience['externalOrganisationName'];
-                $key = $experience['organisationId'] !== null ? 'org:'.$experience['organisationId']
-                    : ($company ? 'external:'.$company : 'record:'.$experience['id']);
-                $groups[$key] ??= ['company' => $company, 'logo' => $experience['organisationLogo'], 'positions' => []];
+                $company = trim((string) ($experience['organisationName'] ?: $experience['externalOrganisationName']));
+                $key = $experience['organisationId'] !== null
+                    ? 'org:'.$experience['organisationId']
+                    : ($company !== '' ? 'external:'.mb_strtolower($company) : 'record:'.$experience['id']);
+                $groups[$key] ??= ['company' => $company !== '' ? $company : null, 'logo' => $experience['organisationLogo'], 'positions' => []];
                 $groups[$key]['positions'][] = [
                     'title' => $experience['jobTitle'], 'description' => $experience['description'], 'type' => '', 'location' => '',
                     'period' => $experience['startDate']->format('m-Y').' – '.($experience['endDate']?->format('m-Y') ?? 'heden'),
@@ -148,25 +155,19 @@ final readonly class PublicProfileService
                 }
             }
         }
-        foreach (['receivedRecommendations' => 'profile', 'givenRecommendations' => 'reviewerProfile'] as $key => $relation) {
-            $reviews = $this->em->getRepository(Review::class)->findBy([
-                $relation => $profile, 'isPublic' => true, 'deletedAt' => null,
-            ], ['id' => 'DESC'], 10);
-            foreach ($reviews as $review) {
-                $person = $relation === 'profile' ? $review->getReviewerProfile() : $review->getProfile();
-                if ($person === null || !$this->canView($person, $viewer)) {
-                    continue;
-                }
-                $summary = $this->summary($person, $viewer);
-                $data[$key][] = [
-                    'name' => $summary['name'], 'initials' => mb_substr($summary['name'], 0, 1),
-                    'headline' => $viewer?->getId() == $person->getAccount()->getId()
-                        || $person->getAccount()->getSetting()?->getSectionVisibility(ProfileVisibilityPermission::HEADLINE) === VisibilityLevel::PUBLIC
-                        ? $person->getHeadline() : null,
-                    'date' => $review->getCreatedAt(), 'text' => $review->getMessage(),
-                ];
-            }
-        }
+
+        $received = $this->recommendations($profile, $viewer, 'profile', 'reviewerProfile', $requestedReceivedPage);
+        $data['receivedRecommendations'] = $received['items'];
+        $data['receivedRecommendationCount'] = $received['count'];
+        $data['receivedRecommendationPages'] = $received['pages'];
+        $data['receivedRecommendationPage'] = $received['page'];
+
+        $given = $this->recommendations($profile, $viewer, 'reviewerProfile', 'profile', $requestedGivenPage);
+        $data['givenRecommendations'] = $given['items'];
+        $data['givenRecommendationCount'] = $given['count'];
+        $data['givenRecommendationPages'] = $given['pages'];
+        $data['givenRecommendationPage'] = $given['page'];
+
         $suggestions = $this->em->createQueryBuilder()->select('account', 'profile', 'setting')
             ->from(Account::class, 'account')->innerJoin('account.profile', 'profile')->innerJoin('account.setting', 'setting')
             ->andWhere('account.deletedAt IS NULL')->andWhere('profile.deletedAt IS NULL')
@@ -199,5 +200,61 @@ final readonly class PublicProfileService
             ->setFirstResult(($data['projectPage'] - 1) * self::PROJECT_PAGE_SIZE)->setMaxResults(self::PROJECT_PAGE_SIZE)
             ->getQuery()->getArrayResult();
         return $data;
+    }
+
+    /**
+     * Openbare aanbevelingen van of voor dit profiel, gepagineerd.
+     * De privacyvoorwaarden (zelfde regels als canView()) zitten in de query,
+     * zodat tellen en limiteren alleen zichtbare aanbevelingen meetelt.
+     *
+     * @param string $ownRelation    relatie naar het bekeken profiel ('profile' = ontvangen, 'reviewerProfile' = gegeven)
+     * @param string $personRelation relatie naar de andere partij
+     *
+     * @return array{items: list<array<string, mixed>>, count: int, pages: int, page: int}
+     */
+    private function recommendations(Profile $profile, ?Account $viewer, string $ownRelation, string $personRelation, int $requestedPage): array
+    {
+        $qb = $this->em->createQueryBuilder()
+            ->from(Review::class, 'review')
+            ->innerJoin('review.'.$personRelation, 'person')
+            ->innerJoin('person.account', 'personAccount')
+            ->leftJoin('personAccount.setting', 'personSetting')
+            ->andWhere('review.'.$ownRelation.' = :profile')->setParameter('profile', $profile->getId(), 'ulid')
+            ->andWhere('review.isPublic = true')
+            ->andWhere('review.deletedAt IS NULL')
+            ->andWhere('person.deletedAt IS NULL')
+            ->andWhere('personAccount.deletedAt IS NULL');
+        if ($viewer !== null) {
+            $qb->andWhere('personSetting.profileVisibility = :public OR personAccount.id = :viewer')
+                ->setParameter('viewer', $viewer->getId(), 'ulid');
+        } else {
+            $qb->andWhere('personSetting.profileVisibility = :public');
+        }
+        $qb->setParameter('public', 'public');
+
+        $count = (int) (clone $qb)->select('COUNT(review.id)')->getQuery()->getSingleScalarResult();
+        $pages = max(1, (int) ceil($count / self::RECOMMENDATION_PAGE_SIZE));
+        $page = min($pages, max(1, $requestedPage));
+
+        $reviews = $qb->select('review', 'person', 'personAccount', 'personSetting')
+            ->orderBy('review.id', 'DESC')
+            ->setFirstResult(($page - 1) * self::RECOMMENDATION_PAGE_SIZE)
+            ->setMaxResults(self::RECOMMENDATION_PAGE_SIZE)
+            ->getQuery()->getResult();
+
+        $items = [];
+        foreach ($reviews as $review) {
+            $person = $personRelation === 'reviewerProfile' ? $review->getReviewerProfile() : $review->getProfile();
+            $summary = $this->summary($person, $viewer);
+            $items[] = [
+                'name' => $summary['name'], 'initials' => mb_substr($summary['name'], 0, 1),
+                'headline' => $viewer?->getId() == $person->getAccount()->getId()
+                    || $person->getAccount()->getSetting()?->getSectionVisibility(ProfileVisibilityPermission::HEADLINE) === VisibilityLevel::PUBLIC
+                    ? $person->getHeadline() : null,
+                'date' => $review->getCreatedAt(), 'text' => $review->getMessage(),
+            ];
+        }
+
+        return ['items' => $items, 'count' => $count, 'pages' => $pages, 'page' => $page];
     }
 }

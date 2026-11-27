@@ -12,10 +12,13 @@ use App\Module\Main\DTO\ProjectApplicationSubmission;
 use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler as ApplicationWorkflow;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 final readonly class ProjectApplicationService
 {
+    private const OWNERSHIP_DENIED = '__ownership_denied__';
+
     public function __construct(
         private EntityManagerInterface $em,
         private StatusRepository $statuses,
@@ -53,10 +56,19 @@ final readonly class ProjectApplicationService
             if ($this->em->getRepository(ProjectParticipant::class)->findOneBy(['project' => $project, 'profile' => $profile]) !== null) {
                 return 'Er bestaat al een deelname voor dit project.';
             }
-            $existing = $this->em->getRepository(ProjectApplication::class)->findOneBy(['project' => $project, 'profile' => $profile]);
+
+            // Altijd vers uit de database, vergrendeld, vóór elke beslissing.
+            $existing = $this->findForProfile($project, $profile);
             if ($existing !== null) {
                 if ($existing->getDeletedAt() !== null) {
-                    return 'Je eerdere aanvraag is ingetrokken. Deze wordt niet opnieuw ingediend.';
+                    // Ingetrokken aanvraag: herstel hetzelfde record (geen tweede rij).
+                    $status = $this->statuses->findFirstByScopeAndNames(ApplicationWorkflow::APPLICATION_SCOPE, ApplicationWorkflow::PENDING_NAMES);
+                    if ($status === null) {
+                        return 'De aanvraagstatus is nog niet geconfigureerd.';
+                    }
+                    $existing->resubmit($status, $motivation);
+
+                    return new ProjectApplicationSubmission($existing, true);
                 }
                 if (!$this->pending($existing)) {
                     return 'Je eerdere aanvraag is al behandeld ('.$this->label($existing).').';
@@ -79,21 +91,30 @@ final readonly class ProjectApplicationService
 
     public function withdraw(ProjectApplication $application, Profile $profile): void
     {
-        $this->em->wrapInTransaction(function () use ($application, $profile): void {
+        $error = $this->em->wrapInTransaction(function () use ($application, $profile): ?string {
             $this->em->lock($application->getProject(), LockMode::PESSIMISTIC_WRITE);
             $this->em->lock($application, LockMode::PESSIMISTIC_WRITE);
             $this->em->refresh($application);
             if ($application->getProfile()?->getId() != $profile->getId()) {
-                throw new AccessDeniedHttpException();
+                return self::OWNERSHIP_DENIED;
             }
             if ($application->getDeletedAt() !== null) {
-                return;
+                return null; // al ingetrokken: idempotent
             }
             if (!$this->pending($application) || $application->getParticipant() !== null) {
-                throw new \DomainException('Alleen een ingediende aanvraag kan worden ingetrokken.');
+                return 'Alleen een ingediende aanvraag kan worden ingetrokken.';
             }
             $application->softDelete();
+
+            return null;
         });
+
+        if ($error === self::OWNERSHIP_DENIED) {
+            throw new AccessDeniedHttpException();
+        }
+        if ($error !== null) {
+            throw new \DomainException($error);
+        }
     }
 
     public function pending(ProjectApplication $application): bool
@@ -116,5 +137,18 @@ final readonly class ProjectApplicationService
             in_array($name, ApplicationWorkflow::REJECTED_NAMES, true) => 'Afgewezen',
             default => (string) $application->getStatus()?->getName(),
         };
+    }
+
+    private function findForProfile(Project $project, Profile $profile): ?ProjectApplication
+    {
+        return $this->em->createQuery(
+            'SELECT a FROM '.ProjectApplication::class.' a WHERE a.project = :project AND a.profile = :profile'
+        )
+            ->setParameter('project', $project)
+            ->setParameter('profile', $profile)
+            ->setMaxResults(1)
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
     }
 }
