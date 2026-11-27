@@ -7,8 +7,18 @@ use App\Entity\Account\Profile;
 use App\Entity\Project\Project;
 use App\Entity\Project\ProjectApplication;
 use App\Repository\Common\StatusRepository;
+use App\Repository\Project\ProjectParticipantRepository;
+use App\Repository\Project\AccountApplicationRepository;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use App\Module\Main\DTO\ProjectApplicationSubmission;
-use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler as ApplicationWorkflow;
+use App\Module\Main\DTO\ProjectApplyResult;
+use App\Module\Main\DTO\ProjectApplyStatus;
+use App\Security\ProjectVisibility;
+use App\Workflow\ProjectApplicationWorkflow as ApplicationWorkflow;
+use App\Module\Main\Exception\ProjectApplicationBlocked;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
@@ -22,6 +32,7 @@ final readonly class ProjectApplicationService
         private EntityManagerInterface $em,
         private StatusRepository $statuses,
         private ProjectParticipantRepository $participants,
+        private ?AuthorizationCheckerInterface $authorization = null,
     ) {
     }
 
@@ -69,8 +80,19 @@ final readonly class ProjectApplicationService
             if ($status === null) {
                 return new ProjectApplyResult(ProjectApplyStatus::StatusNotFound, 'De aanvraagstatus is nog niet geconfigureerd.');
             }
-            $application = (new ProjectApplication())->setProject($project)->setProfile($profile)->setStatus($status)->setMotivation($motivation);
-            $this->em->persist($application);
+            $application = $this->findForProfile($project, $profile, true);
+            if ($application !== null) {
+                if (!$this->canResubmit($application)) {
+                    return new ProjectApplyResult(ProjectApplyStatus::AlreadyApplied, 'Deze eerdere aanvraag kan niet opnieuw worden ingediend.', $application);
+                }
+                $application->restore();
+                $application->clearReviewDate();
+                $application->setReviewerProfile(null)->setReview(null);
+            } else {
+                $application = (new ProjectApplication())->setProject($project)->setProfile($profile);
+                $this->em->persist($application);
+            }
+            $application->setStatus($status)->setMotivation($motivation);
             return new ProjectApplicationSubmission($application, true);
         });
         if ($result instanceof AccessDeniedHttpException) {
@@ -151,10 +173,28 @@ final readonly class ProjectApplicationService
         $pagination = $repository->pageForProfile($profile, $filter, max(1, $request->query->getInt('page', 1)));
         $rows = [];
         foreach ($pagination['items'] as $application) {
+            $project = $application->getProject();
+            $canView = $project !== null && $project->getDeletedAt() === null && trim((string) $project->getSlug()) !== ''
+                && (ProjectVisibility::isPubliclyVisible($project) || $this->authorization?->isGranted('PROJECT_VIEW', $project));
             $rows[] = ['application' => $application, 'label' => $this->label($application),
+                'projectSlug' => $canView ? $project->getSlug() : null,
                 'withdrawable' => $application->getDeletedAt() === null && $application->getParticipant() === null && $this->pending($application)];
         }
         return compact('profile', 'rows', 'filter', 'pagination');
+    }
+
+    public function withdrawById(string $id, Profile $profile): array
+    {
+        $application = Ulid::isValid($id) ? $this->em->find(ProjectApplication::class, Ulid::fromString($id)) : null;
+        if ($application === null) {
+            throw new NotFoundHttpException('Aanmelding niet gevonden.');
+        }
+        try {
+            $changed = $this->withdraw($application, $profile);
+            return ['type' => $changed ? 'success' : 'info', 'message' => $changed ? 'Aanmelding ingetrokken.' : 'Deze aanmelding was al ingetrokken.'];
+        } catch (\DomainException $exception) {
+            return ['type' => 'error', 'message' => $exception->getMessage()];
+        }
     }
 
     public function pending(ProjectApplication $application): bool
@@ -171,9 +211,9 @@ final readonly class ProjectApplicationService
             return 'Ingediend';
         }
         return match (true) {
-            in_array($name, ApplicationWorkflow::ACCEPTED_NAMES, true) => 'Geaccepteerd',
-            in_array($name, ApplicationWorkflow::REJECTED_NAMES, true) => 'Afgewezen',
-            default => (string) $application->getStatus()?->getName(),
+            ApplicationWorkflow::matches($application->getStatus(), ApplicationWorkflow::ACCEPTED_NAMES) => 'Geaccepteerd',
+            ApplicationWorkflow::matches($application->getStatus(), ApplicationWorkflow::REJECTED_NAMES) => 'Afgewezen',
+            default => 'Onbekend',
         };
     }
 }
