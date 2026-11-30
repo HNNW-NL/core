@@ -85,7 +85,7 @@ final class AdminHomeTest extends WebTestCase
         foreach (['accounts' => $accounts, 'organisations' => $organisations, 'projects' => $projects] as $key => $count) {
             self::assertSelectorTextSame('#dashboard-total-'.$key, (string) $count);
         }
-        foreach (['accounts', 'organizations', 'logs', 'statuses', 'notifications', 'settings', 'social/manage-staff', 'events'] as $path) {
+        foreach (['accounts', 'organisations', 'logs', 'statuses', 'notifications', 'settings', 'social/manage-staff', 'events'] as $path) {
             self::assertSelectorExists(sprintf('nav a[href="/admin/%s"]', $path));
         }
         if ($accounts === 0 && $organisations === 0 && $projects === 0) {
@@ -106,7 +106,7 @@ final class AdminHomeTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('nav a[href="/admin/notifications"]');
         self::assertSelectorExists('nav a[href="/admin/events"]');
-        foreach (['accounts', 'organizations', 'logs', 'statuses', 'settings', 'social/manage-staff'] as $path) {
+        foreach (['accounts', 'organisations', 'logs', 'statuses', 'settings', 'social/manage-staff'] as $path) {
             self::assertSelectorNotExists(sprintf('nav a[href="/admin/%s"]', $path));
         }
     }
@@ -118,10 +118,10 @@ final class AdminHomeTest extends WebTestCase
 
     public static function adminReadRoutes(): iterable
     {
-        foreach (['', '/accounts', '/organizations', '/logs', '/statuses', '/notifications', '/settings',
+        foreach (['', '/accounts', '/organisations', '/logs', '/statuses', '/notifications', '/settings',
             '/social/manage-staff', '/events', '/api/logs/system', '/api/logs/audit',
-            '/accounts/create', '/accounts/modify/test', '/accounts/view/test', '/organizations/create', '/organizations/modify/test',
-            '/events/create', '/events/modify/test'] as $path) {
+            '/accounts/create', '/accounts/modify/test', '/accounts/view/test', '/organisations/create', '/organisations/modify/01JGFJJZ8K5M7Q2X9V4N6P3ABC',
+            '/events/create', '/events/modify/01JGFJJZ8K5M7Q2X9V4N6P3ABC'] as $path) {
             yield '/admin'.$path => ['/admin'.$path];
         }
     }
@@ -138,7 +138,16 @@ final class AdminHomeTest extends WebTestCase
     public static function adminDestinations(): iterable
     {
         foreach (self::adminReadRoutes() as $name => [$path]) {
-            if (!in_array($path, ['/admin', '/admin/accounts', '/admin/accounts/create', '/admin/accounts/modify/test', '/admin/accounts/view/test', '/admin/statuses'], true)) {
+            if (!in_array($path, [
+                '/admin',
+                '/admin/accounts',
+                '/admin/accounts/create',
+                '/admin/accounts/modify/test',
+                '/admin/accounts/view/test',
+                '/admin/statuses',
+                '/admin/organisations/modify/01JGFJJZ8K5M7Q2X9V4N6P3ABC',
+                '/admin/events/modify/01JGFJJZ8K5M7Q2X9V4N6P3ABC',
+            ], true)) {
                 yield $name => [$path];
             }
         }
