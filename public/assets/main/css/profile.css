@@ -971,110 +971,29 @@ body {
     }
 }
 
-/* Responsive aanvullingen op de ID-structuur, geladen door profile.html.twig. */
-body {
-    main {
-        #inner-main {
+/* Desktop: the approved team-2/develop rules above remain unchanged.
+   Only small-screen layouts override their dimensions and positioning. */
+body.hnnw-public > main {
+    @media (max-width: 900px) { width: 100%; }
+}
+
+body main #inner-main {
+    @media (max-width: 900px) {
+        min-width: 0;
+        img { max-width: 100%; }
+        p, a, h1, h2, h3, h4 { overflow-wrap: anywhere; }
+        #profile #basic-info #p-info #pi-core #pc-info #pci-title #pci-name {
+            width: 100%;
             min-width: 0;
-
-            #profile {
-                min-width: 0;
-
-                #basic-info {
-                    #p-image {
-                        #p-avatar {
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            flex-shrink: 0;
-
-                            > span {
-                                font-size: clamp(2rem, 5vw, 4rem);
-                            }
-                        }
-                    }
-
-                    #p-info {
-                        #pi-core {
-                            #pc-info {
-                                min-width: 0;
-
-                            }
-
-                            #pc-companies {
-                                min-width: 0;
-
-                                .company {
-                                    .comp-icon {
-                                        display: flex;
-                                        align-items: center;
-                                        justify-content: center;
-                                        flex-shrink: 0;
-                                    }
-                                }
-                            }
-                        }
-
-                        #pi-website .profile-website {
-                            display: flex;
-                            align-items: center;
-                            width: fit-content;
-                            max-width: 100%;
-                            margin: 4px 12px 4px 0;
-                            overflow-wrap: anywhere;
-                            color: var(--hnnw-yellow-500);
-
-                            p { min-width: 0; margin-right: .25em; }
-                            svg { width: 1em; height: 1em; flex-shrink: 0; fill: currentColor; }
-                        }
-
-                        #pi-website #piw-link { white-space: normal; }
-                    }
-                }
-
-                #top-skills #ts-content {
-                    min-width: 0;
-                }
-            }
-
-            img {
-                max-width: 100%;
-            }
-
-            p, a, h1, h2, h3, h4 {
-                overflow-wrap: anywhere;
-            }
-
-            a:focus-visible {
-                outline: 2px solid var(--hnnw-yellow-500);
-                outline-offset: 4px;
-            }
-
-            @media (max-width: 1100px) {
-                #profile #basic-info #p-info #pi-core #pc-info #pci-title #pci-name {
-                    flex: 1;
-                    min-width: 0;
-                    justify-content: flex-start;
-
-                    #pcin-name { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-                }
-            }
-
-            @media (max-width: 1024px) {
-                width: calc(100% - 24px);
-                gap: 20px;
-
-                #profile {
-                    width: auto;
-                    flex: 1;
-                }
-
-                #suggestions {
-                    width: 28%;
-                    min-width: 0;
-                }
-            }
-
+            justify-content: flex-start;
+            #pcin-name { flex: 1; min-width: 0; white-space: normal; }
+        }
+        #profile #basic-info #p-info #pi-website #piw-link {
+            white-space: normal;
+            max-width: 100%;
+        }
+        #profile #top-skills #ts-content { min-width: 0; }
+    }
             @media (max-width: 900px) {
                 width: calc(100% - 16px);
                 flex-direction: column;
@@ -1157,8 +1076,6 @@ body {
                     }
                 }
             }
-        }
-    }
 }
 
 body main #inner-main.profile-page #profile {

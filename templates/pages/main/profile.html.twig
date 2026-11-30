@@ -11,7 +11,7 @@
 
 {# CSS #}
 {% block stylesheets %}
-    {# Navigatie staat in home.css; alle geneste responsive profielregels staan in profile.css. #}
+    {# Markup and desktop styling follow team-2/develop; values come from profileView. #}
     <link rel="stylesheet" href="{{ asset("assets/main/css/home.css") }}">
     <link rel="stylesheet" href="{{ asset("assets/main/css/profile.css") }}">
 {% endblock %}
@@ -29,7 +29,7 @@
                 </figure>
 
                 <div id="p-image">
-                    <figure id="p-avatar" data-profile-fallback="{{ profileView.name|slice(0, 1)|upper }}">{% if profileView.avatar %}<img src="{{ profileView.avatar }}" alt="Profielfoto van {{ profileView.name }}" referrerpolicy="no-referrer">{% else %}<img src="{{ asset('assets/shared/img/placeholders/profile.svg') }}" alt="">{% endif %}</figure>
+                    <figure id="p-avatar" data-profile-fallback="{{ asset('assets/shared/img/placeholders/profile.svg') }}">{% if profileView.avatar %}<img src="{{ profileView.avatar }}" alt="Profielfoto van {{ profileView.name }}" referrerpolicy="no-referrer">{% else %}<img src="{{ asset('assets/shared/img/placeholders/profile.svg') }}" alt="">{% endif %}</figure>
                     <a id="pi-icon" href="" aria-disabled="true" tabindex="-1" title="Profielmeldingen zijn niet beschikbaar">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M14.826 19A3 3 0 0 1 12 21a3 3 0 0 1-2.825-2zM12 2a7 7 0 0 1 7 7v3.528a1 1 0 0 0 .106.447l1.717 3.433A1.1 1.1 0 0 1 19.838 18H4.162a1.1 1.1 0 0 1-.984-1.592l1.717-3.433A1 1 0 0 0 5 12.528V9a7 7 0 0 1 7-7"/></svg>
                     </a>
@@ -61,13 +61,13 @@
                             {% for experience in profileView.experience|slice(0, 1) %}
                                 {% set companyName = experience.organisationName|default(experience.externalOrganisationName) %}
                                 <div class="company">
-                                    <figure class="comp-icon" data-profile-fallback="{{ companyName|slice(0, 1) }}">{% if experience.organisationLogo %}<img src="{{ experience.organisationLogo }}" alt="" referrerpolicy="no-referrer">{% else %}<span>{{ companyName|slice(0, 1) }}</span>{% endif %}</figure>
+                                    <figure class="comp-icon" data-profile-fallback="{{ asset('assets/shared/img/placeholders/organisation.svg') }}">{% if experience.organisationLogo %}<img src="{{ experience.organisationLogo }}" alt="" referrerpolicy="no-referrer">{% else %}<img src="{{ asset('assets/shared/img/placeholders/organisation.svg') }}" alt="">{% endif %}</figure>
                                     <p>{{ companyName }}</p>
                                 </div>
                             {% endfor %}
                             {% for education in profileView.education|slice(0, 1) %}
                                 <div class="company">
-                                    <figure class="comp-icon" data-profile-fallback="{{ education.school|slice(0, 1) }}">{% if education.logo %}<img src="{{ education.logo }}" alt="" referrerpolicy="no-referrer">{% else %}<span>{{ education.school|slice(0, 1) }}</span>{% endif %}</figure>
+                                    <figure class="comp-icon" data-profile-fallback="{{ asset('assets/shared/img/placeholders/organisation.svg') }}">{% if education.logo %}<img src="{{ education.logo }}" alt="" referrerpolicy="no-referrer">{% else %}<img src="{{ asset('assets/shared/img/placeholders/organisation.svg') }}" alt="">{% endif %}</figure>
                                     <p>{{ education.school }}</p>
                                 </div>
                             {% endfor %}
@@ -116,7 +116,7 @@
                 <div id="e-list" class="profile-experience">
                     {% for experience in experiences %}
                         <article class="e-item">
-                            <figure class="ei-logo" data-profile-fallback="{{ experience.company|slice(0, 1) }}">
+                            <figure class="ei-logo" data-profile-fallback="{{ asset('assets/shared/img/placeholders/organisation.svg') }}">
                                 {% if experience.logo %}
                                     <img src="{{ experience.logo }}" alt="{{ experience.company }}">
                                 {% else %}
@@ -180,7 +180,7 @@
                 <div id="edu-list">
                     {% for education in educations %}
                         <article class="edu-item">
-                            <figure class="edui-logo" data-profile-fallback="{{ education.school|slice(0, 1) }}">
+                            <figure class="edui-logo" data-profile-fallback="{{ asset('assets/shared/img/placeholders/organisation.svg') }}">
                                 {% if education.logo %}
                                     <img src="{{ education.logo }}" alt="{{ education.school }}">
                                 {% else %}

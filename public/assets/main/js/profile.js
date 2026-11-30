@@ -9,9 +9,10 @@
     for (const image of profile.querySelectorAll('figure[data-profile-fallback] > img')) {
         const fallback = () => {
             if (!image.isConnected) return;
-            const initial = document.createElement('span');
-            initial.textContent = image.parentElement.dataset.profileFallback;
-            image.replaceWith(initial);
+            const placeholder = image.parentElement.dataset.profileFallback;
+            if (placeholder && image.getAttribute('src') !== placeholder) {
+                image.src = placeholder;
+            }
         };
         image.addEventListener('error', fallback, {once: true});
         if (image.complete && image.naturalWidth === 0) fallback();
