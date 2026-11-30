@@ -209,14 +209,19 @@ final class AdminHomeTest extends WebTestCase
         $role = (new AdminRole())->setPermissionsMask(Permission::ADMIN_MANAGE_ACCOUNTS->value);
         $account->setAdmin((new Admin())->setAccount($account)->setAdminRole($role));
         $client = $this->clientFor($account);
+
         $statuses = $this->createStub(EntityRepository::class);
         $statuses->method('findBy')->willReturn([]);
+
+        $fixtureAccountId = (string) (new Account())->getId();
+
         $query = $this->createStub(Query::class);
         $query->method('setParameters')->willReturnSelf();
         $query->method('setFirstResult')->willReturnSelf();
         $query->method('setMaxResults')->willReturnSelf();
         $query->method('getSingleScalarResult')->willReturn(1);
         $query->method('getArrayResult')->willReturn([[
+            'id' => $fixtureAccountId,
             'username' => 'account-fixture',
             'email' => 'account-fixture@example.test',
             'firstName' => 'Test',
@@ -224,15 +229,17 @@ final class AdminHomeTest extends WebTestCase
             'statusName' => 'active',
             'displayName' => 'Testweergavenaam',
             'emailVerifiedAt' => new \DateTimeImmutable('2026-01-03'),
-            'createdAt' => new \DateTimeImmutable('2026-01-02'),
             'adminId' => null,
             'adminRoleName' => null,
         ]]);
+
         $em = $this->createStub(EntityManagerInterface::class);
         $em->method('getRepository')->willReturn($statuses);
+
         $builder = new QueryBuilder($em);
         $em->method('createQuery')->willReturn($query);
         $em->method('createQueryBuilder')->willReturn($builder);
+
         $container = self::getContainer();
         $container->set(AccountOverview::class, new AccountOverview(
             $em,
@@ -244,9 +251,15 @@ final class AdminHomeTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertSelectorTextContains('tbody', 'account-fixture@example.test');
-        foreach (['Testweergavenaam', 'Geverifieerd', 'Gebruiker', '02-01-2026'] as $value) {
+
+        $expectedCreatedAt = \Symfony\Component\Uid\Ulid::fromString($fixtureAccountId)
+            ->getDateTime()
+            ->format('d-m-Y');
+
+        foreach (['Testweergavenaam', 'Geverifieerd', 'Gebruiker', $expectedCreatedAt] as $value) {
             self::assertSelectorTextContains('tbody', $value);
         }
+
     }
 
     public function testAccountAdministratorCanOpenCreateFormAndUnknownAccountReturnsNotFound(): void
@@ -263,15 +276,54 @@ final class AdminHomeTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testAccountAdministratorSeesEmptyOverviewForInvalidFilters(): void
+    {
+        $account = (new Account())->setUsername('account-admin');
+        $role = (new AdminRole())->setPermissionsMask(Permission::ADMIN_MANAGE_ACCOUNTS->value);
+        $account->setAdmin((new Admin())->setAccount($account)->setAdminRole($role));
+        $client = $this->clientFor($account);
+
+        $statuses = $this->createStub(EntityRepository::class);
+        $statuses->method('findBy')->willReturn([]);
+
+        $query = $this->createStub(Query::class);
+        $query->method('setParameters')->willReturnSelf();
+        $query->method('setFirstResult')->willReturnSelf();
+        $query->method('setMaxResults')->willReturnSelf();
+        $query->method('getSingleScalarResult')->willReturn(0);
+        $query->method('getArrayResult')->willReturn([]);
+
+        $em = $this->createStub(EntityManagerInterface::class);
+        $em->method('getRepository')->willReturn($statuses);
+
+        $builder = new QueryBuilder($em);
+        $em->method('createQuery')->willReturn($query);
+        $em->method('createQueryBuilder')->willReturn($builder);
+
+        $container = self::getContainer();
+        $container->set(AccountOverview::class, new AccountOverview(
+            $em,
+            $container->get(AuthorizationCheckerInterface::class),
+            $container->get('request_stack'),
+        ));
+
+        $client->request('GET', '/admin/accounts?page=abc&status=ongeldig');
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSelectorTextContains('main', 'Geen accounts gevonden.');
+        self::assertSelectorNotExists('table.accounts');
+    }
+
     public function testDashboardPermissionDoesNotGrantAccessToAccounts(): void
     {
-        $account = (new Account())->setUsername('dashboard-only');
+        $account = (new Account())->setUsername('dashboard-only-private-marker');
         $role = (new AdminRole())->setPermissionsMask(Permission::ADMIN_VIEW_DASHBOARD->value);
         $account->setAdmin((new Admin())->setAccount($account)->setAdminRole($role));
         $client = $this->clientFor($account);
         $client->request('GET', '/admin/accounts');
 
         self::assertResponseStatusCodeSame(403);
+        self::assertSelectorNotExists('table.accounts');
     }
 
     private function platformAdministrator(): Account

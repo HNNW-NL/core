@@ -8,6 +8,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Bridge\Doctrine\Types\UlidType;
+use Symfony\Component\Uid\Ulid;
 
 final readonly class AccountOverview
 {
@@ -54,14 +56,14 @@ final readonly class AccountOverview
             )->setParameter('search', '%'.strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']).'%');
         }
         if ($statusFilter !== null) {
-            $accounts->andWhere('account.status = :status')->setParameter('status', $statusFilter);
+            $accounts->andWhere('account.status = :status')
+                ->setParameter('status', $statusFilter->getId(), UlidType::NAME);
         }
-
         $total = (int) (clone $accounts)->select('COUNT(account.id)')->getQuery()->getSingleScalarResult();
         $pages = max(1, intdiv($total, self::PAGE_SIZE) + (int) ($total % self::PAGE_SIZE !== 0));
         $page = min($pages, max(1, $requestedPage ?: 1));
         $items = $accounts->select(
-            'account.id, account.username, account.email, account.emailVerifiedAt, account.createdAt',
+            'account.id, account.username, account.email, account.emailVerifiedAt',
             'profile.displayName, profile.firstName, profile.lastName, status.name AS statusName',
             'admin.id AS adminId, adminRole.name AS adminRoleName',
         )
@@ -73,6 +75,10 @@ final readonly class AccountOverview
             ->setFirstResult(($page - 1) * self::PAGE_SIZE)
             ->setMaxResults(self::PAGE_SIZE)
             ->getQuery()->getArrayResult();
+        foreach ($items as &$item) {
+            $item['createdAt'] = Ulid::fromString((string) $item['id'])->getDateTime();
+        }
+        unset($item);
 
         return [
             'items' => $items, 'total' => $total, 'page' => $page, 'pages' => $pages,
