@@ -3,24 +3,28 @@
 namespace App\Module\Org\Service;
 
 use App\Entity\Account\Account;
-use App\Entity\Common\Status;
 use App\Entity\Org\Organisation;
 use App\Entity\Project\Project;
 use App\Module\Org\DTO\CreateProjectDTO;
+use App\Repository\Common\StatusRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 class CreateProjectService
 {
     public function __construct(
-        private EntityManagerInterface $entityManager
+        private EntityManagerInterface $entityManager,
+        private StatusRepository $statusRepository
     ) {}
 
-    public function create(CreateProjectDTO $dto): Project
-    {
+    public function create(
+        CreateProjectDTO $dto,
+        Account $account,
+        Organisation $organisation
+    ): Project {
         $project = new Project();
 
         $project->setTitle($dto->name);
-        $project->setSummary($dto->summary);        
+        $project->setSummary($dto->summary);
         $project->setDescription($dto->description);
         $project->setCapacity($dto->capacity);
         $project->setVisibility($dto->visibility);
@@ -34,12 +38,11 @@ class CreateProjectService
             $project->setEndDate($dto->endDate);
         }
 
-        $account = $this->entityManager->getRepository(Account::class)->findOneBy([]);
-        $organisation = $this->entityManager->getRepository(Organisation::class)->findOneBy([]);
-        $status = $this->entityManager->getRepository(Status::class)->findOneBy([]);
+        $status = $this->statusRepository
+            ->findOneByScopeAndName('project', 'draft');
 
-        if (!$account || !$organisation || !$status) {
-            throw new \RuntimeException('No valid Account/Organisation/Status found in DB');
+        if ($status === null) {
+            throw new \RuntimeException('Project draft status not found.');
         }
 
         $project->setOwnerAccount($account);
