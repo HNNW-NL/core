@@ -472,6 +472,7 @@ final class ProfileAndParticipantsTest extends WebTestCase
     public function testAcceptanceRollsBackBothApplicationAndInsertedParticipantOnFailure(): void
     {
         $candidate = $this->account('rollback-applicant', true);
+        $candidate->verifyEmail();
         $application = (new ProjectApplication())->setProject($this->project)->setProfile($candidate->getProfile())
             ->setStatus($this->fixtureStatus('ProjectApplication', 'send'));
         $this->persist($application);
