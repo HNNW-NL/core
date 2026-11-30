@@ -35,7 +35,10 @@ final readonly class ExperienceFormService
     ): ?string {
         if (
             trim($dto->jobTitle ?? '') === ''
-            || trim($dto->organisationName ?? '') === ''
+            || (
+                $experience?->getOrganisation() === null
+                && trim($dto->organisationName ?? '') === ''
+            )
             || $dto->startDate === null
         ) {
             return 'Controleer de verplichte velden.';
