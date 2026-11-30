@@ -20,7 +20,7 @@ final class AdminOrganisationsController extends AbstractController
     public function index(EntityManagerInterface $em): Response
     {
         return $this->render('pages/admin/organisations/index.html.twig', [
-            'organisations' => $em->getRepository(Organisation::class)->findBy([], ['createdAt' => 'DESC'], 100),
+            'organisations' => $em->getRepository(Organisation::class)->findBy([], ['id' => 'DESC'], 100),
         ]);
     }
 
