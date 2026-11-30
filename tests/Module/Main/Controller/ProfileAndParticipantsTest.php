@@ -223,8 +223,6 @@ final class ProfileAndParticipantsTest extends WebTestCase
     {
         $this->outsider->verifyEmail();
         $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
-        $application->setReviewerProfile($this->owner->getProfile())->setReview('Oud oordeel');
-        $application->markAsReviewed();
         $this->em->flush();
         // Simulate a committed concurrent change while the Identity Map still contains the old object.
         $this->em->getConnection()->executeStatement('UPDATE project_applications SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id',
@@ -344,6 +342,323 @@ final class ProfileAndParticipantsTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('#rt-received[checked]');
         self::assertSelectorCount(1, '#rt-received-content .r-item');
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['active', true, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['published', true, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['applications_closed', true, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['completed', true, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['archived', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['withdrawn', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['draft', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['open', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['actief', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['published', false, false, 'ProjectApplication'])]
+    public function testPublicProjectsAndApplicationsUseTheTeamOneLifecycle(string $status, bool $public, bool $open, string $scope = 'project'): void
+    {
+        $candidate = $this->account('lifecycle-applicant', true);
+        $candidate->verifyEmail();
+        $this->project->setStatus($this->fixtureStatus($scope, $status));
+        // Retain publication timestamp and visibility to exercise stale publication metadata.
+        $this->project->publish();
+        $this->em->flush();
+        $profiles = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class);
+        $data = $profiles->load($this->owner->getUsername(), null);
+        self::assertSame($public ? 1 : 0, $data['publicProjectCount']);
+        self::assertCount($public ? 1 : 0, $data['projects']);
+        $applications = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        self::assertSame($open, $applications->check($this->project, $candidate->getProfile()) === null);
+        $dto = new \App\Module\Main\DTO\ProjectApplyDto();
+        $dto->motivation = 'Een geldige motivatie voor deze lifecyclecontrole.';
+        $result = static::getContainer()->get(\App\Module\Main\Service\ProjectApplyService::class)->apply($this->project, $candidate->getProfile(), $dto);
+        self::assertSame($open, $result->isSuccessful());
+        if ($result->isSuccessful()) { $this->owned[] = [ProjectApplication::class, $result->application->getId()]; }
+        $this->client->request('GET', '/projects/'.$this->project->getSlug());
+        if ($public) {
+            self::assertResponseIsSuccessful();
+        } else {
+            self::assertResponseRedirects('/auth/login');
+        }
+
+    }
+
+    public function testDeletedOwnerOrganisationCannotReceiveApplicationsOrAppearOnProfiles(): void
+    {
+        $candidate = $this->account('deleted-org-applicant', true);
+        $candidate->verifyEmail();
+        $this->member->getSetting()->setProfileVisibility('public');
+        $this->project->getOwnerOrganisation()->softDelete();
+        $this->em->flush();
+        $service = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class);
+        foreach ([$this->owner, $this->member] as $account) {
+            $data = $service->load($account->getUsername(), null);
+            self::assertSame(0, $data['publicProjectCount']);
+            self::assertSame([], $data['projects']);
+        }
+        $applications = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        self::assertSame(\App\Module\Main\DTO\ProjectApplyStatus::NotOpen, $applications->check($this->project, $candidate->getProfile())->status);
+        try {
+            $applications->submit($this->project, $candidate, $candidate->getProfile(), 'Een geldige motivatie bij een verwijderde organisatie.');
+            self::fail('A deleted organisation cannot receive applications.');
+        } catch (\App\Module\Main\Exception\ProjectApplicationBlocked) {
+            self::assertTrue($this->em->isOpen());
+            self::assertSame(0, $this->em->getRepository(ProjectApplication::class)->count(['profile' => $candidate->getProfile()]));
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['accepted', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['rejected', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['send', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['accepted', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['rejected', false, false])]
+    public function testSoftDeletedReviewedApplicationsCannotBeRestored(string $status, bool $pending, bool $hasReview = true): void
+    {
+        $this->outsider->verifyEmail();
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
+        $application->setStatus($this->fixtureStatus('ProjectApplication', $status));
+        if ($hasReview) {
+            $application->setReviewerProfile($this->owner->getProfile())->setReview('Historisch oordeel');
+            $application->markAsReviewed();
+        }
+        $application->softDelete();
+        $this->em->flush();
+        $this->em->refresh($application);
+        $reviewedAt = $application->getReviewedAt();
+        $service = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        self::assertSame($pending, $service->pending($application));
+        self::assertFalse($service->canResubmit($application));
+        try {
+            $service->submit($this->project, $this->outsider, $this->outsider->getProfile(), 'Een nieuwe motivatie mag het oordeel niet wissen.');
+            self::fail('Reviewed history must not be restored.');
+        } catch (\App\Module\Main\Exception\ProjectApplicationBlocked) {
+            self::assertNotNull($application->getDeletedAt());
+            self::assertEquals($reviewedAt, $application->getReviewedAt());
+            self::assertSame($hasReview ? 'Historisch oordeel' : null, $application->getReview());
+            self::assertSame($hasReview ? $this->owner->getProfile()->getId()->toString() : null, $application->getReviewerProfile()?->getId()->toString());
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['public', 'published', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['private', 'published', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['private', 'published', false, true, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['public', 'archived', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['public', 'published', true, false])]
+    public function testApplicationProjectLinksRespectActualAccess(string $visibility, string $status, bool $deleted, bool $linked, bool $active = false): void
+    {
+        $this->project->setVisibility($visibility)->setStatus($this->fixtureStatus('project', $status));
+        if ($deleted) { $this->project->softDelete(); }
+        if ($active) {
+            $role = $this->em->getRepository(ProjectRole::class)->findOneBy(['project' => $this->project, 'name' => 'Developer']);
+            $participant = (new ProjectParticipant())->setProject($this->project)->setProfile($this->outsider->getProfile())->setRole($role)
+                ->setStatus($this->fixtureStatus('ProjectParticipant', 'active'));
+            $participant->join();
+            $this->persist($participant);
+        }
+        $this->em->flush();
+        $this->client->loginUser($this->outsider);
+        $page = $this->client->request('GET', '/account/applications');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.account-card h3', 'Samen bouwen');
+        $links = $page->filter('.account-card h3 a');
+        self::assertCount($linked ? 1 : 0, $links);
+        if ($linked) {
+            $this->client->click($links->link());
+            self::assertResponseIsSuccessful();
+        }
+    }
+
+    public function testAcceptanceRollsBackBothApplicationAndInsertedParticipantOnFailure(): void
+    {
+        $candidate = $this->account('rollback-applicant', true);
+        $application = (new ProjectApplication())->setProject($this->project)->setProfile($candidate->getProfile())
+            ->setStatus($this->fixtureStatus('ProjectApplication', 'send'));
+        $this->persist($application);
+        $this->em->flush();
+        $projectId = (string) $this->project->getId();
+        $applicationId = $application->getId();
+        $profileId = $candidate->getProfile()->getId();
+        $listener = new class($projectId) {
+            public bool $insertReached = false;
+            public function __construct(private string $projectId) {}
+            public function postPersist(object $event): void
+            {
+                $entity = $event->getObject();
+                if ($entity instanceof ProjectParticipant && (string) $entity->getProject()->getId() === $this->projectId) {
+                    $this->insertReached = true;
+                    throw new \RuntimeException('Injected failure after participant INSERT');
+                }
+            }
+        };
+        $events = $this->em->getEventManager();
+        $events->addEventListener([\Doctrine\ORM\Events::postPersist], $listener);
+        try {
+            static::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class)
+                ->acceptApplication($this->project, (string) $applicationId, $this->owner->getProfile());
+            self::fail('The injected failure must abort acceptance.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('Injected failure', $exception->getMessage());
+            self::assertTrue($listener->insertReached);
+        } finally {
+            $events->removeEventListener([\Doctrine\ORM\Events::postPersist], $listener);
+            $this->em = static::getContainer()->get('doctrine')->resetManager();
+        }
+        $application = $this->em->find(ProjectApplication::class, $applicationId);
+        self::assertSame('send', $application->getStatus()->getName());
+        self::assertNull($application->getReviewedAt());
+        self::assertNull($application->getReviewerProfile());
+        self::assertNull($application->getParticipant());
+        self::assertSame(0, $this->em->getRepository(ProjectParticipant::class)->count(['project' => $application->getProject(), 'profile' => $application->getProfile()]));
+    }
+
+    public function testAcceptedApplicationRemainsConsistentWithTeamOneLifecycle(): void
+    {
+        $this->fixtureStatus('project', 'applications_closed');
+        $this->fixtureStatus('project', 'completed');
+        $this->em->flush();
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
+        $workflow = static::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class);
+        self::assertTrue($workflow->acceptApplication($this->project, (string) $application->getId(), $this->owner->getProfile())['success']);
+        $lifecycle = static::getContainer()->get(\App\Module\Org\Service\ProjectLifecycle::class);
+        $lifecycle->transition($this->project, 'applications_closed');
+        $this->em->flush();
+        self::assertFalse($lifecycle::acceptsApplications($this->project));
+        $lifecycle->transition($this->project, 'completed');
+        $this->em->flush();
+        self::assertSame('accepted', $application->getStatus()->getName());
+        self::assertSame('completed', $this->project->getStatus()->getName());
+        self::assertFalse($lifecycle::allowsTaskChanges($this->project));
+        self::assertTrue($lifecycle::isPubliclyVisible($this->project));
+        self::assertSame(1, $this->em->getRepository(ProjectParticipant::class)->count(['application' => $application]));
+        $data = static::getContainer()->get(\App\Module\Main\Service\PublicProfileService::class)->load($this->owner->getUsername(), null);
+        self::assertSame(1, $data['publicProjectCount']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['send', 'ProjectApplication', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['sent', 'ProjectApplication', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['pending', 'ProjectApplication', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['submitted', 'ProjectApplication', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ingediend', 'ProjectApplication', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['PeNdInG', 'pRoJeCtApPlIcAtIoN', false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['accepted', 'ProjectApplication', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['rejected', 'ProjectApplication', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['pending', 'ProjectParticipant', false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['send', 'ProjectApplication', true, false])]
+    public function testCompletionUsesAllCentralPendingStatuses(string $name, string $scope, bool $deleted, bool $blocked): void
+    {
+        $this->fixtureStatus('project', 'completed');
+        $this->project->setStatus($this->fixtureStatus('project', 'applications_closed'));
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['profile' => $this->outsider->getProfile()]);
+        $application->setStatus($this->fixtureStatus($scope, $name));
+        if ($deleted) { $application->softDelete(); }
+        $this->em->flush();
+        $lifecycle = static::getContainer()->get(\App\Module\Org\Service\ProjectLifecycle::class);
+        try {
+            $lifecycle->transition($this->project, 'completed');
+            self::assertFalse($blocked, 'An unreviewed application must block completion.');
+            $this->em->flush();
+            self::assertSame('completed', $this->project->getStatus()->getName());
+        } catch (\InvalidArgumentException $exception) {
+            self::assertTrue($blocked);
+            self::assertStringContainsString('Review all submitted applications', $exception->getMessage());
+            self::assertSame('applications_closed', $this->project->getStatus()->getName());
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([1, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2, true])]
+    public function testApplicationCapacityCountsPeopleAndIsRecheckedInsideTheTransaction(int $capacity, bool $available): void
+    {
+        $candidate = $this->account('capacity-applicant', true);
+        $candidate->verifyEmail();
+        $this->project->setCapacity($capacity);
+        $this->em->flush();
+        $repository = static::getContainer()->get(\App\Repository\Project\ProjectParticipantRepository::class);
+        self::assertSame(1, $repository->countActiveProfiles($this->project), 'Two active roles belong to one person; former members do not occupy a place.');
+        $service = static::getContainer()->get(\App\Module\Main\Service\ProjectApplicationService::class);
+        self::assertSame($available, $service->check($this->project, $candidate->getProfile()) === null);
+        if ($available) {
+            // The form was available, but another request fills the project before POST.
+            $late = (new ProjectParticipant())->setProject($this->project)->setProfile($this->outsider->getProfile())
+                ->setStatus($this->fixtureStatus('ProjectParticipant', 'active'));
+            $late->join();
+            $this->persist($late);
+            $this->em->flush();
+        }
+        try {
+            $service->submit($this->project, $candidate, $candidate->getProfile(), 'Een geldige motivatie bij een volledig bezet project.');
+            self::fail('A full project must reject a direct submission.');
+        } catch (\App\Module\Main\Exception\ProjectApplicationBlocked $exception) {
+            self::assertSame(\App\Module\Main\DTO\ProjectApplyStatus::NotOpen, $exception->result->status);
+            self::assertTrue($this->em->isOpen());
+        }
+        self::assertSame(0, $this->em->getRepository(ProjectApplication::class)->count(['profile' => $candidate->getProfile()]));
+    }
+
+    public function testFullCapacityCannotBeBypassedThroughTheApplyRouteOrAcceptance(): void
+    {
+        $candidate = $this->account('capacity-http', true);
+        $candidate->verifyEmail();
+        $this->em->flush();
+        $this->client->loginUser($candidate);
+        $path = '/projects/'.$this->project->getSlug().'/apply';
+        $page = $this->client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        $token = $page->filter('input[name="project_apply[_token]"]')->attr('value');
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $project = $em->find(Project::class, $this->project->getId());
+        $project->setCapacity(1);
+        $em->flush();
+        $this->client->request('POST', $path, ['project_apply' => ['_token' => $token, 'motivation' => 'Een geldige motivatie bij het eerder geopende formulier.']]);
+        self::assertResponseRedirects($path, 303);
+        $this->client->followRedirect();
+        self::assertSelectorNotExists('form[name="project_apply"]');
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        self::assertSame(0, $em->getRepository(ProjectApplication::class)->count(['profile' => $candidate->getProfile()]));
+        $project = $em->find(Project::class, $this->project->getId());
+        $application = $em->getRepository(ProjectApplication::class)->findOneBy(['project' => $project, 'profile' => $this->outsider->getProfile()]);
+        $result = static::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class)
+            ->acceptApplication($project, (string) $application->getId(), $em->find(Profile::class, $this->owner->getProfile()->getId()));
+        self::assertFalse($result['success']);
+        self::assertSame('send', $application->getStatus()->getName());
+        self::assertSame(0, $em->getRepository(ProjectParticipant::class)->count(['application' => $application]));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['published', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['active', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['applications_closed', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['draft', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['completed', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['archived', false])]
+    public function testAcceptanceRechecksCurrentProjectLifecycle(string $status, bool $allowed): void
+    {
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['project' => $this->project, 'profile' => $this->outsider->getProfile()]);
+        $newStatus = $this->fixtureStatus('project', $status);
+        $this->em->flush();
+        // Change the database while the managed project still has its previous status.
+        $this->em->getConnection()->update($this->em->getClassMetadata(Project::class)->getTableName(),
+            ['status_id' => $newStatus->getId()], ['id' => $this->project->getId()], ['status_id' => 'ulid', 'id' => 'ulid']);
+        $result = self::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class)
+            ->acceptApplication($this->project, (string) $application->getId(), $this->owner->getProfile());
+        self::assertSame($allowed, $result['success']);
+        self::assertSame($allowed ? 'accepted' : 'send', $application->getStatus()->getName());
+        self::assertSame($allowed ? 1 : 0, $this->em->getRepository(ProjectParticipant::class)->count(['application' => $application]));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['profile'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['account'])]
+    public function testAcceptanceReloadsDeletedApplicantIdentity(string $target): void
+    {
+        $profile = $this->outsider->getProfile();
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['project' => $this->project, 'profile' => $profile]);
+        $entity = $target === 'profile' ? $profile : $this->outsider;
+        $this->em->getConnection()->update($this->em->getClassMetadata($entity::class)->getTableName(),
+            ['deleted_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')], ['id' => $entity->getId()], ['id' => 'ulid']);
+        $result = self::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class)
+            ->acceptApplication($this->project, (string) $application->getId(), $this->owner->getProfile());
+        self::assertFalse($result['success']);
+        self::assertSame('send', $application->getStatus()->getName());
+        self::assertNull($application->getReviewerProfile());
+        self::assertSame(0, $this->em->getRepository(ProjectParticipant::class)->count(['application' => $application]));
     }
 
     public function testPublicProfileRespectsVisibilityAndDatabaseChanges(): void
@@ -684,7 +999,7 @@ final class ProfileAndParticipantsTest extends WebTestCase
         if (in_array($scenario, ['unverified', 'closed', 'expired', 'wrong-scope', 'inactive'], true)) {
             $this->client->loginUser($candidate);
             $page = $this->client->request('GET', '/projects/'.$this->project->getSlug().'/apply');
-            self::assertResponseIsSuccessful();
+            self::assertResponseStatusCodeSame(in_array($scenario, ['closed', 'wrong-scope'], true) ? 403 : 200);
             self::assertCount(0, $page->filter('form[name="project_apply"]'));
         }
     }
