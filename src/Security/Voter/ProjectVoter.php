@@ -21,8 +21,10 @@ class ProjectVoter extends Voter
     ) {
     }
 
-    protected function supports(string $attribute, mixed $subject): bool
-    {
+    protected function supports(
+        string $attribute,
+        mixed $subject
+    ): bool {
         return $subject instanceof Project
             && in_array($attribute, [
                 self::VIEW,
@@ -37,6 +39,8 @@ class ProjectVoter extends Voter
         TokenInterface $token,
         ?Vote $vote = null
     ): bool {
+
+        // 1. Controleer of de gebruiker is ingelogd.
         $user = $token->getUser();
 
         if (!$user instanceof Account) {
@@ -46,30 +50,15 @@ class ProjectVoter extends Voter
         /** @var Project $project */
         $project = $subject;
 
-        /*
-         * De eigenaar van het project heeft volledige toegang
-         * tot zijn eigen project.
-         */
-        if ($project->getOwnerAccount() === $user) {
-            return true;
-        }
-
-        /*
-         * Voor object-level permissions hebben we het profiel
-         * van de ingelogde gebruiker nodig.
-         */
+        // 2. Controleer of de gebruiker een profiel heeft.
         $profile = $user->getProfile();
 
         if ($profile === null) {
             return false;
         }
 
-        /*
-         * OBJECT-LEVEL CHECK
-         *
-         * Controleer of deze gebruiker daadwerkelijk een actieve
-         * participant is van DIT specifieke project.
-         */
+        // 3. Controleer of de gebruiker actief deelneemt
+        // aan dit specifieke project.
         $participant = $this->participantRepository
             ->findActiveParticipant($project, $profile);
 
@@ -77,29 +66,36 @@ class ProjectVoter extends Voter
             return false;
         }
 
-        /*
-         * Een participant zonder projectrol heeft geen
-         * projectrechten.
-         */
+        // 4. De eigenaar heeft volledige projectrechten,
+        // maar alleen zolang deze actief deelneemt.
+        if ($project->getOwnerAccount() === $user) {
+            return true;
+        }
+
+        // 5. Haal de projectrol van de gebruiker op.
         $role = $participant->getRole();
 
         if ($role === null) {
             return false;
         }
 
-        /*
-         * Controleer de permissionsMask van de rol
-         * binnen dit specifieke project.
-         */
+        // 6. Controleer de rechten van de projectrol.
         return match ($attribute) {
+
             self::VIEW =>
-                $role->hasPermission(ProjectRole::PERMISSION_VIEW),
+                $role->hasPermission(
+                    ProjectRole::PERMISSION_VIEW
+                ),
 
             self::EDIT =>
-                $role->hasPermission(ProjectRole::PERMISSION_EDIT),
+                $role->hasPermission(
+                    ProjectRole::PERMISSION_EDIT
+                ),
 
             self::DELETE =>
-                $role->hasPermission(ProjectRole::PERMISSION_DELETE),
+                $role->hasPermission(
+                    ProjectRole::PERMISSION_DELETE
+                ),
 
             default => false,
         };
