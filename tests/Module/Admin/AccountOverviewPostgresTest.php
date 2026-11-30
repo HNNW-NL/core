@@ -13,6 +13,7 @@ use Doctrine\ORM\Mapping\UnderscoreNamingStrategy;
 use Doctrine\ORM\ORMSetup;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Bridge\Doctrine\Types\UlidType;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
@@ -32,6 +33,9 @@ final class AccountOverviewPostgresTest extends TestCase
 
         if (!Type::hasType(UuidType::NAME)) {
             Type::addType(UuidType::NAME, UuidType::class);
+        }
+        if (!Type::hasType(UlidType::NAME)) {
+            Type::addType(UlidType::NAME, UlidType::class);
         }
         $config = ORMSetup::createAttributeMetadataConfig([dirname(__DIR__, 3).'/src/Entity']);
         $config->enableNativeLazyObjects(true);
