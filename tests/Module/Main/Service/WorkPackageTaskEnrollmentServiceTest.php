@@ -4,10 +4,12 @@ namespace App\Tests\Module\Main\Service;
 
 use App\Entity\Account\Profile;
 use App\Entity\Common\Status;
+use App\Entity\Org\Organisation;
 use App\Entity\Project\PackageTask;
 use App\Entity\Project\Project;
 use App\Module\Main\DTO\WorkPackageTaskEnrollmentStatus;
 use App\Module\Main\Service\WorkPackageTaskEnrollmentService;
+use App\Module\Org\Service\ProjectWriteLock;
 use App\Repository\Common\StatusRepository;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectParticipantRepository;
@@ -21,7 +23,7 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
     public function testWhenProfileIsNotActiveParticipantShouldGiveError(): void
     {
         $service = $this->createService(false, null);
-        $result = $service->enroll(new Project(), Ulid::generate(), new Profile());
+        $result = $service->enroll($this->project(), Ulid::generate(), new Profile());
 
         self::assertSame(WorkPackageTaskEnrollmentStatus::NotParticipant, $result->status);
         self::assertStringContainsString('actieve projectdeelnemers', $result->message);
@@ -30,7 +32,7 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
     public function testWhenPackageTaskDoesntExistShouldGiveError(): void
     {
         $service = $this->createService(true, null);
-        $result = $service->enroll(new Project(), Ulid::generate(), new Profile());
+        $result = $service->enroll($this->project(), Ulid::generate(), new Profile());
 
         self::assertSame(WorkPackageTaskEnrollmentStatus::TaskNotFound, $result->status);
     }
@@ -41,7 +43,7 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
         $task->setAssignedProfile(new Profile());
         $service = $this->createService(true, $task);
 
-        $result = $service->enroll(new Project(), Ulid::generate(), new Profile());
+        $result = $service->enroll($this->project(), Ulid::generate(), new Profile());
 
         self::assertSame(WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile, $result->status);
         self::assertStringContainsString('geclaimd', $result->message);
@@ -53,7 +55,7 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
         $task = (new PackageTask())->setAssignedProfile($profile);
         $service = $this->createService(true, $task, $profile);
 
-        $result = $service->enroll(new Project(), Ulid::generate(), $profile);
+        $result = $service->enroll($this->project(), Ulid::generate(), $profile);
 
         self::assertSame(WorkPackageTaskEnrollmentStatus::AlreadyAssignedToCurrentProfile, $result->status);
     }
@@ -76,9 +78,9 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
         $tasks->expects(self::once())->method('save')->with($task);
         $statuses = $this->createMock(StatusRepository::class);
         $statuses->method('findFirstByScopeAndNames')->willReturn($assigned);
-        $service = new WorkPackageTaskEnrollmentService($tasks, $participants, $statuses, $this->transactionalEntityManager());
+        $service = new WorkPackageTaskEnrollmentService($tasks, $participants, $statuses, $this->projectWriteLock());
 
-        $result = $service->enroll(new Project(), Ulid::generate(), $profile);
+        $result = $service->enroll($this->project(), Ulid::generate(), $profile);
 
         self::assertSame(WorkPackageTaskEnrollmentStatus::Success, $result->status);
         self::assertSame($profile, $task->getAssignedProfile());
@@ -103,10 +105,11 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
         $statuses->method('findFirstByScopeAndNames')->willReturn(
             (new Status())->setName('Assigned')->setScope('package_task'),
         );
-        $service = new WorkPackageTaskEnrollmentService($tasks, $participants, $statuses, $this->transactionalEntityManager());
+        $service = new WorkPackageTaskEnrollmentService($tasks, $participants, $statuses, $this->projectWriteLock());
 
-        $first = $service->enroll(new Project(), Ulid::generate(), $firstProfile);
-        $second = $service->enroll(new Project(), Ulid::generate(), $secondProfile);
+        $project = $this->project();
+        $first = $service->enroll($project, Ulid::generate(), $firstProfile);
+        $second = $service->enroll($project, Ulid::generate(), $secondProfile);
 
         self::assertSame(WorkPackageTaskEnrollmentStatus::Success, $first->status);
         self::assertSame(WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile, $second->status);
@@ -126,16 +129,25 @@ class WorkPackageTaskEnrollmentServiceTest extends TestCase
         );
         $statuses = $this->createMock(StatusRepository::class);
 
-        return new WorkPackageTaskEnrollmentService($tasks, $participants, $statuses, $this->transactionalEntityManager());
+        return new WorkPackageTaskEnrollmentService($tasks, $participants, $statuses, $this->projectWriteLock());
     }
 
-    private function transactionalEntityManager(): EntityManagerInterface
+    private function project(): Project
+    {
+        $projectStatus = (new Status())->setName('active')->setScope('project');
+
+        return (new Project())
+            ->setOwnerOrganisation(new Organisation())
+            ->setStatus($projectStatus);
+    }
+
+    private function projectWriteLock(): ProjectWriteLock
     {
         $connection = $this->createStub(Connection::class);
         $connection->method('transactional')->willReturnCallback(static fn (\Closure $operation) => $operation());
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->method('getConnection')->willReturn($connection);
 
-        return $entityManager;
+        return new ProjectWriteLock($entityManager);
     }
 }

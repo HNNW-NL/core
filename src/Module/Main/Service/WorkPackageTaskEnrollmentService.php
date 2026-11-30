@@ -6,10 +6,11 @@ use App\Entity\Account\Profile;
 use App\Entity\Project\Project;
 use App\Module\Main\DTO\WorkPackageTaskEnrollmentResult;
 use App\Module\Main\DTO\WorkPackageTaskEnrollmentStatus;
+use App\Module\Org\Service\ProjectLifecycle;
+use App\Module\Org\Service\ProjectWriteLock;
 use App\Repository\Common\StatusRepository;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectParticipantRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Uid\Ulid;
 
 final readonly class WorkPackageTaskEnrollmentService
@@ -29,80 +30,90 @@ final readonly class WorkPackageTaskEnrollmentService
         private PackageTaskRepository $packageTaskRepository,
         private ProjectParticipantRepository $projectParticipantRepository,
         private StatusRepository $statusRepository,
-        private EntityManagerInterface $entityManager,
+        private ProjectWriteLock $projectWriteLock,
     ) {
     }
 
     public function enroll(Project $project, Ulid|string $taskId, Profile $profile): WorkPackageTaskEnrollmentResult
     {
-        return $this->entityManager->getConnection()->transactional(
-            function () use ($project, $taskId, $profile): WorkPackageTaskEnrollmentResult {
-                if (!$this->projectParticipantRepository->isActiveParticipant($project, $profile)) {
-                    return new WorkPackageTaskEnrollmentResult(
-                        WorkPackageTaskEnrollmentStatus::NotParticipant,
-                        'Alleen actieve projectdeelnemers kunnen taken claimen.',
-                    );
-                }
+        return $this->projectWriteLock->run(
+            $project,
+            fn (): WorkPackageTaskEnrollmentResult => $this->enrollInLockedProject($project, $taskId, $profile),
+        );
+    }
 
-                $packageTask = $this->packageTaskRepository->findOneForProject(
-                    $taskId,
-                    $project,
-                    true,
-                );
+    private function enrollInLockedProject(Project $project, Ulid|string $taskId, Profile $profile): WorkPackageTaskEnrollmentResult
+    {
+        if (!ProjectLifecycle::allowsTaskChanges($project)) {
+            return new WorkPackageTaskEnrollmentResult(
+                WorkPackageTaskEnrollmentStatus::ProjectClosed,
+                'Dit project staat geen taakinschrijvingen meer toe.',
+            );
+        }
 
-                if ($packageTask === null) {
-                    return new WorkPackageTaskEnrollmentResult(
-                        WorkPackageTaskEnrollmentStatus::TaskNotFound,
-                        'De taak bestaat niet binnen dit project of werkpakket.',
-                    );
-                }
+        if (!$this->projectParticipantRepository->isActiveParticipant($project, $profile)) {
+            return new WorkPackageTaskEnrollmentResult(
+                WorkPackageTaskEnrollmentStatus::NotParticipant,
+                'Alleen actieve projectdeelnemers kunnen taken claimen.',
+            );
+        }
 
-                if ($this->packageTaskRepository->isAssignedToProfile($packageTask, $profile)) {
-                    return new WorkPackageTaskEnrollmentResult(
-                        WorkPackageTaskEnrollmentStatus::AlreadyAssignedToCurrentProfile,
-                        'Deze taak is al aan jou toegewezen.',
-                        $packageTask,
-                    );
-                }
+        $packageTask = $this->packageTaskRepository->findOneForProject($taskId, $project, true);
+        if ($packageTask === null) {
+            return new WorkPackageTaskEnrollmentResult(
+                WorkPackageTaskEnrollmentStatus::TaskNotFound,
+                'De taak bestaat niet binnen dit project of werkpakket.',
+            );
+        }
 
-                if ($packageTask->getAssignedProfile() !== null) {
-                    return new WorkPackageTaskEnrollmentResult(
-                        WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile,
-                        'Deze taak is zojuist geclaimd door een andere deelnemer.',
-                        $packageTask,
-                    );
-                }
+        if ($this->packageTaskRepository->isAssignedToProfile($packageTask, $profile)) {
+            return new WorkPackageTaskEnrollmentResult(
+                WorkPackageTaskEnrollmentStatus::AlreadyAssignedToCurrentProfile,
+                'Deze taak is al aan jou toegewezen.',
+                $packageTask,
+            );
+        }
 
-                $currentStatus = $packageTask->getStatus();
-                $currentStatusName = strtolower((string) $currentStatus?->getName());
+        if ($packageTask->getAssignedProfile() !== null) {
+            return new WorkPackageTaskEnrollmentResult(
+                WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile,
+                'Deze taak is zojuist geclaimd door een andere deelnemer.',
+                $packageTask,
+            );
+        }
 
-                if (!in_array($currentStatusName, ['open', 'beschikbaar', 'active', 'actief', ''], true)) {
-                    return new WorkPackageTaskEnrollmentResult(
-                        WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile,
-                        'Deze taak kan niet worden geclaimd omdat de status niet open is.',
-                        $packageTask,
-                    );
-                }
+        $currentStatus = $packageTask->getStatus();
+        $currentStatusName = strtolower((string) $currentStatus?->getName());
+        $currentStatusScope = strtolower((string) $currentStatus?->getScope());
 
-                $assignedStatus = $this->statusRepository->findFirstByScopeAndNames(
-                    self::ASSIGNED_STATUS_SCOPE,
-                    self::ASSIGNED_STATUS_NAMES,
-                );
+        if (
+            !in_array($currentStatusScope, ['package_task', 'packagetask'], true)
+            || !in_array($currentStatusName, ['open', 'beschikbaar', 'active', 'actief'], true)
+        ) {
+            return new WorkPackageTaskEnrollmentResult(
+                WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile,
+                'Deze taak kan niet worden geclaimd omdat hij niet meer beschikbaar is.',
+                $packageTask,
+            );
+        }
 
-                $packageTask->setAssignedProfile($profile);
+        $assignedStatus = $this->statusRepository->findFirstByScopeAndNames(
+            self::ASSIGNED_STATUS_SCOPE,
+            self::ASSIGNED_STATUS_NAMES,
+        );
 
-                if ($assignedStatus !== null) {
-                    $packageTask->setStatus($assignedStatus);
-                }
+        $packageTask->setAssignedProfile($profile);
 
-                $this->packageTaskRepository->save($packageTask);
+        if ($assignedStatus !== null) {
+            $packageTask->setStatus($assignedStatus);
+        }
 
-                return new WorkPackageTaskEnrollmentResult(
-                    WorkPackageTaskEnrollmentStatus::Success,
-                    'Je hebt de taak succesvol geclaimd.',
-                    $packageTask,
-                );
-            },
+        $this->packageTaskRepository->save($packageTask);
+
+        return new WorkPackageTaskEnrollmentResult(
+            WorkPackageTaskEnrollmentStatus::Success,
+            'Je hebt de taak succesvol geclaimd.',
+            $packageTask,
         );
     }
 }
