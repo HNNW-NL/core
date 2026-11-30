@@ -4,7 +4,8 @@ namespace App\Form\Org;
 
 use App\Module\Org\DTO\PackageTaskFormDTO;
 use Symfony\Component\Form\AbstractType;
-use Symfony\Component\Form\Extension\Core\Type\DateType;
+use Symfony\Component\Form\Extension\Core\Type\DateTimeType;
+use Symfony\Component\Validator\Constraints\Choice;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
@@ -19,7 +20,9 @@ final class PackageTaskType extends AbstractType
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder
-            ->add('workPackageId', HiddenType::class)
+            ->add('workPackageId', HiddenType::class, [
+                'constraints' => [new NotBlank()],
+            ])
             ->add('taskTitle', TextType::class, [
                 'constraints' => [new NotBlank(message: 'Vul een taaktitel in.')],
             ])
@@ -29,12 +32,17 @@ final class PackageTaskType extends AbstractType
             ->add('taskDescription', TextareaType::class, [
                 'required' => false,
             ])
-            ->add('taskDueDate', DateType::class, [
+            ->add('taskDueDate', DateTimeType::class, [
                 'widget' => 'single_text',
                 'input' => 'datetime_immutable',
                 'required' => false,
             ])
-            ->add('taskPriority', HiddenType::class);
+            ->add('taskPriority', HiddenType::class, [
+                'constraints' => [
+                    new NotBlank(),
+                    new Choice(choices: ['high', 'medium', 'low']),
+                ],
+            ]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void

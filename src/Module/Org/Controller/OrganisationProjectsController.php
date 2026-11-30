@@ -3,6 +3,12 @@
 namespace App\Module\Org\Controller;
 
 use App\Entity\Project\Project;
+use App\Entity\Account\Account;
+use App\Form\Org\CreateProjectType;
+use App\Module\Org\DTO\CreateProjectDTO;
+use App\Module\Org\Service\CreateProjectService;
+use App\Module\Org\Service\ProjectOrganisationService;
+use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler;
@@ -30,10 +36,55 @@ final class OrganisationProjectsController extends AbstractController
         return $this->render('pages/org/projects.html.twig');
     }
 
-    #[Route('/projects/create', name: 'createProject', methods: ['GET'])]
-    public function createProject(): Response
-    {
-        return $this->render('pages/org/projects/create.html.twig');
+    #[Route('/projects/create', name: 'createProject', methods: ['GET', 'POST'])]
+    public function createProject(
+        Request $request,
+        CreateProjectService $service,
+        ProjectOrganisationService $organisationService,
+    ): Response {
+        $account = $this->getUser();
+
+        if (!$account instanceof Account) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $organisations = $organisationService->accessibleOrganisations($account);
+
+        if ($organisations === []) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $dto = new CreateProjectDTO();
+
+        if (count($organisations) === 1) {
+            $dto->ownerOrganisation = $organisations[0];
+        }
+
+        $form = $this->createForm(CreateProjectType::class, $dto, [
+            'organisations' => $organisations,
+        ]);
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            try {
+                $project = $service->create($dto, $account);
+
+                $this->addFlash('success', 'Project aangemaakt.');
+
+                return $this->redirectToRoute(
+                    'org.modifyProject',
+                    ['id' => (string) $project->getId()],
+                    Response::HTTP_SEE_OTHER
+                );
+            } catch (\DomainException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
+            }
+        }
+
+        return $this->render('pages/org/projects/create.html.twig', [
+            'form' => $form->createView(),
+        ]);
     }
 
     #[Route('/projects/modify/{id}', name: 'modifyProject', methods: ['GET'])]

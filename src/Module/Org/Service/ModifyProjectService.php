@@ -99,7 +99,7 @@ class ModifyProjectService
             }
 
             $resolvedProjectId = (string) $project->getId();
-            $resolvedProjectRef = $this->projectRef($project);
+            $resolvedProjectRef = (string) $project->getId();
 
             if ($organisationId === '' && $project->getOwnerOrganisation() !== null) {
                 $organisationId = (string) $project->getOwnerOrganisation()->getId();

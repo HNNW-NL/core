@@ -8,6 +8,10 @@ use App\Repository\Project\WorkPackageRepository;
 use App\Repository\Account\ProfileRepository;
 use App\Repository\Common\StatusRepository;
 use App\Entity\Project\Project;
+use App\Form\Org\PackageTaskType;
+use App\Module\Org\DTO\PackageTaskFormDTO;
+use Symfony\Component\Form\FormFactoryInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use App\Module\Org\Handler\ModifyTasksHandler;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
@@ -38,13 +42,27 @@ class ModifyTasksComponent
                                 readonly private ModifyTasksHandler            $modifyTasksHandler,
                                 readonly private StatusRepository $statusRepository,
                                 readonly private ProfileRepository $profileRepository,
+                                readonly private FormFactoryInterface $formFactory,
     )
     {
     }
 
     public function getProject(): Project
     {
-        return $this->projectRepository->find($this->projectId) ?? throw new NotFoundHttpException();
+        $project = $this->projectRepository->find($this->projectId)
+            ?? throw new NotFoundHttpException();
+
+        if (
+            !$this->authorizationChecker->isGranted('PROJECT_EDIT', $project)
+            || !$this->authorizationChecker->isGranted(
+                \App\Security\Permission::ORG_MANAGE_PROJECTS->name,
+                $project->getOwnerOrganisation()
+            )
+        ) {
+            throw new AccessDeniedException();
+        }
+
+        return $project;
     }
 
     public function getTasks(): iterable
@@ -97,6 +115,43 @@ class ModifyTasksComponent
 
         $taskData = $this->taskMap[$id];
         $taskData['id'] = $id;
+
+        $form = $this->formFactory->create(
+            PackageTaskType::class,
+            new PackageTaskFormDTO(),
+            ['csrf_protection' => false]
+        );
+
+        $form->submit([
+            'workPackageId' => $taskData['workPackage'] ?? null,
+            'taskTitle' => $taskData['title'] ?? null,
+            'taskSlug' => $taskData['slug'] ?? null,
+            'taskDescription' => $taskData['description'] ?? null,
+            'taskDueDate' => $taskData['dueDate'] ?? null,
+            'taskPriority' => $taskData['priority'] ?? null,
+        ]);
+
+        if (!$form->isValid()) {
+            $errors = [];
+
+            foreach ($form->getErrors(true) as $error) {
+                $errors[] = $error->getMessage();
+            }
+
+            $this->errorMessage = implode(' ', $errors);
+            return;
+        }
+
+        $dto = $form->getData();
+
+        $taskData['workPackage'] = $dto->workPackageId;
+        $taskData['title'] = $dto->taskTitle;
+        $taskData['slug'] = $dto->taskSlug;
+        $taskData['description'] = $dto->taskDescription;
+        $taskData['priority'] = $dto->taskPriority;
+        $taskData['dueDate'] = $dto->taskDueDate?->format('Y-m-d\TH:i') ?? '';
+
+        $this->errorMessage = '';
 
         try {
             $this->modifyTasksHandler->handleModifyTask($taskData, $this->getProject());

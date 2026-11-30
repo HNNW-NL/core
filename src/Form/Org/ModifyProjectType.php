@@ -57,11 +57,7 @@ final class ModifyProjectType extends AbstractType
                 'required' => false,
             ])
             ->add('status', ChoiceType::class, [
-                'choices' => [
-                    'Draft' => 'draft',
-                    'Published' => 'published',
-                    'Archived' => 'archived',
-                ],
+                'choices' => $options['status_choices'],
                 'required' => false,
             ]);
     }
@@ -70,6 +66,7 @@ final class ModifyProjectType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => ModifyProjectFormDTO::class,
+            'status_choices' => [],
             'csrf_message' => 'Het beveiligingstoken is ongeldig. Probeer het formulier opnieuw te verzenden.',
         ]);
     }

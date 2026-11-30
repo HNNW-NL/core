@@ -12,12 +12,4 @@ class ExperienceDTO
     public ?\DateTimeImmutable $startDate = null;
     public ?\DateTimeImmutable $endDate = null;
     public bool $isCurrent = false;
-
-    // deze velden hebben nog geen kolom, ze worden dus nog niet bewaard
-    public ?string $employmentType = null;
-    public ?string $location = null;
-    public ?string $locationType = null;
-    public ?string $profileHeadline = null;
-    public ?string $vacancySource = null;
-    public ?string $skills = null;
 }

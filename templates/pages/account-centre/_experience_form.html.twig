@@ -1,0 +1,64 @@
+{{ form_start(form, {
+    attr: {
+        class: 'account-form',
+        'data-controller': 'employment'
+    }
+}) }}
+
+    {{ form_errors(form) }}
+
+    <div class="form-group">
+        {{ form_label(form.jobTitle, 'Titel / Functietitel') }}
+        {{ form_widget(form.jobTitle) }}
+        {{ form_errors(form.jobTitle) }}
+    </div>
+
+    <div class="form-group">
+        {{ form_label(form.organisationName, 'Bedrijf of Organisatie') }}
+        {{ form_widget(form.organisationName) }}
+        {{ form_errors(form.organisationName) }}
+    </div>
+
+    <div class="form-group checkbox-group">
+        {{ form_widget(form.isCurrent, {
+            attr: {
+                'data-employment-target': 'current',
+                'data-action': 'change->employment#update'
+            }
+        }) }}
+        {{ form_label(form.isCurrent, 'Ik ben momenteel werkzaam in deze functie') }}
+        {{ form_errors(form.isCurrent) }}
+    </div>
+
+    <div class="form-group-row">
+        <div class="form-group">
+            {{ form_label(form.startDate, 'Startdatum') }}
+            {{ form_widget(form.startDate) }}
+            {{ form_errors(form.startDate) }}
+        </div>
+
+        <div class="form-group">
+            {{ form_label(form.endDate, 'Einddatum') }}
+            {{ form_widget(form.endDate, {
+                attr: {
+                    'data-employment-target': 'endDate'
+                }
+            }) }}
+            {{ form_errors(form.endDate) }}
+        </div>
+    </div>
+
+    <div class="form-group">
+        {{ form_label(form.description, 'Beschrijving') }}
+        {{ form_widget(form.description, {attr: {rows: 5}}) }}
+        {{ form_errors(form.description) }}
+    </div>
+
+    <div class="form-actions-row">
+        <button type="submit">Ervaring Opslaan</button>
+        <a href="{{ path('account.experience') }}" class="btn-cancel">
+            Annuleren
+        </a>
+    </div>
+
+{{ form_end(form) }}
