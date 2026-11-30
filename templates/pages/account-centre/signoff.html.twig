@@ -1,7 +1,7 @@
 {% extends 'layouts/ac.base.html.twig' %}
 
 {# Page title meta tag #}
-{% block title %}Signoff{% endblock %}
+{% block title %}Uitloggen{% endblock %}
 
 {# CSS #}
 {% block stylesheets %}{% endblock %}
@@ -11,6 +11,25 @@
 
 {# Page content #}
 {% block body %}
-    <h2>Signoff</h2>
-    <p>Account Centre - Signoff page.</p>
+    <div id="account-centre-container">
+        <div class="dashboard-header">
+            <h1>Uitloggen</h1>
+            <p>Bevestig dat je wilt uitloggen op dit apparaat.</p>
+        </div>
+
+        {% for message in app.flashes('error') %}
+            <div class="alert alert-error" role="alert">{{ message }}</div>
+        {% endfor %}
+
+        <div class="content-panel">
+            <p>Je account en projectdeelnames blijven behouden. Alleen deze sessie wordt beëindigd.</p>
+            <form method="post" action="{{ path('auth.logout') }}" data-turbo="false">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
+                <div class="form-actions-row">
+                    <button type="submit" class="btn-primary">Uitloggen bevestigen</button>
+                    <a class="btn-cancel" href="{{ path('account.home') }}">Terug naar mijn account</a>
+                </div>
+            </form>
+        </div>
+    </div>
 {% endblock %}

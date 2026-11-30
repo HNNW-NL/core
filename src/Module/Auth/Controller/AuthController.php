@@ -32,7 +32,7 @@ final class AuthController extends AbstractController
         ]);
     }
 
-    #[Route('/logout', name: 'logout', methods: ['GET', 'POST'])]
+    #[Route('/logout', name: 'logout', methods: ['POST'])]
     public function logout(): never
     {
         // Wordt afgehandeld door de firewall's logout listener; komt hier nooit aan.
