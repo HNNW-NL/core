@@ -69,16 +69,27 @@ class ProjectsView
 
     private function overviewQuery(bool $filterStatus): QueryBuilder
     {
+        $validTitle = self::isValidFilter($this->query);
         $query = $this->projectRepository->organisationOverviewQuery(
-            $this->query,
+            $validTitle ? $this->query : '',
             $this->projectAccess->manageableOrganisations(),
             $this->accountProvider->getAccount(),
         );
+
+        if (!$validTitle) {
+            return $query->andWhere('1 = 0');
+        }
+
         if ($filterStatus && $this->status !== '') {
             $query->andWhere('status.name = :statusName')->setParameter('statusName', $this->status);
         }
 
         return $query;
+    }
+
+    private static function isValidFilter(string $value): bool
+    {
+        return !str_contains($value, "\0") && mb_check_encoding($value, 'UTF-8');
     }
 
     public function canCreate(): bool
@@ -105,6 +116,10 @@ class ProjectsView
 
     public function getProjectAmount(): int
     {
+        if (!self::isValidFilter($this->query) || !self::isValidFilter($this->status)) {
+            return 0;
+        }
+
         return $this->projectAmount ??= (int) $this->overviewQuery(true)
             ->select('COUNT(project.id)')
             ->getQuery()
@@ -118,6 +133,10 @@ class ProjectsView
 
     public function getProjects(): array
     {
+        if ($this->getProjectAmount() === 0) {
+            return [];
+        }
+
         $limit = $this->getSafeMaxResultsPerPage();
 
         return $this->projectRepository->findOrganisationOverviewPage(
