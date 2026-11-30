@@ -13,5 +13,8 @@
             <span>Pagina {{ pagination.page }} van {{ pagination.pages }} ({{ pagination.total }})</span>
             {% if pagination.page < pagination.pages %}<a rel="next" href="{{ path('main.profile', parameters|merge({(section ~ '_page'): pagination.page + 1})) }}#{{ anchor }}">Volgende</a>{% endif %}
         </nav>
+    {% elseif footerClass %}
+        {% set labels = {experience: 'Alle werkervaring weergegeven', education: 'Alle opleidingen weergegeven', certificates: 'Alle certificeringen weergegeven', skills: 'Alle vaardigheden weergegeven'} %}
+        <div class="{{ footerClass }}"><p>{{ labels[section] }}</p></div>
     {% endif %}
 {% endmacro %}

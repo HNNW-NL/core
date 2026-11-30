@@ -912,8 +912,47 @@ final class ProfileAndParticipantsTest extends WebTestCase
             ->setSectionVisibility(ProfileVisibilityPermission::EXPERIENCE, VisibilityLevel::PRIVATE);
         $em->flush();
         $this->client->request('GET', '/profile/'.$this->member->getUsername());
-        self::assertSelectorNotExists('#experience');
+        self::assertSelectorExists('#experience .profile-private');
+        self::assertSelectorNotExists('#experience .e-item');
+        self::assertSelectorNotExists('#experience .e-footer');
         self::assertSelectorExists('#education');
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['public', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['private', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['connections', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['private', true])]
+    public function testCompleteProfileStructureRetainsSectionPrivacy(string $level, bool $owner): void
+    {
+        foreach ([ProfileVisibilityPermission::EXPERIENCE, ProfileVisibilityPermission::EDUCATION,
+            ProfileVisibilityPermission::CERTIFICATIONS, ProfileVisibilityPermission::SKILLS] as $section) {
+            $this->owner->getSetting()->setSectionVisibility($section, VisibilityLevel::from($level));
+        }
+        $this->em->flush();
+        if ($owner) { $this->client->loginUser($this->owner); }
+        $this->client->request('GET', '/profile/'.$this->owner->getUsername());
+        self::assertResponseIsSuccessful();
+        foreach (['#basic-info', '#about', '#top-skills', '#experience', '#education', '#licenses', '#skills',
+            '#recommendations', '#more-profiles-for-you', '#people-you-may-know'] as $selector) {
+            self::assertSelectorExists($selector);
+        }
+        $visible = $owner || $level === 'public';
+        foreach (['#experience' => 'Private werkervaring', '#education' => 'Opleiding uit database',
+            '#licenses' => 'Certificaat uit database', '#skills' => 'Databasevaardigheid-'] as $selector => $value) {
+            if ($visible) {
+                self::assertSelectorTextContains($selector, $value);
+                self::assertSelectorNotExists($selector.' .profile-private');
+            } else {
+                self::assertSelectorTextNotContains($selector, $value);
+                self::assertSelectorExists($selector.' .profile-private');
+                self::assertSelectorNotExists($selector.' article');
+                self::assertSelectorNotExists($selector.' .profile-project-pagination');
+            }
+        }
+        if (!$visible) {
+            self::assertSelectorTextNotContains('#l-title', '(');
+            self::assertSelectorTextNotContains('#s-title', '(');
+        }
     }
 
     public function testPrivateProjectsAreNotPublishedOnTheProfile(): void
