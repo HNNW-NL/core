@@ -123,6 +123,11 @@ final readonly class ProjectApplicationReviewService
         if ($applicant->getDeletedAt() !== null || $account === null || $account->getDeletedAt() !== null) {
             return $this->failure('Het profiel of account van deze aanvrager is niet meer actief.');
         }
+        // Dezelfde identiteitsvoorwaarde als bij indienen (ProjectApplicationService::check()): alleen een
+        // aanvrager met een op dit moment bevestigd e-mailadres kan deelnamerechten krijgen.
+        if ($account->getEmailVerifiedAt() === null) {
+            return $this->failure('Het e-mailadres van deze aanvrager is niet (meer) bevestigd.');
+        }
         if (!$this->participantRepo->isActiveParticipant($project, $applicant)
             && !ProjectLifecycle::hasAvailableCapacity($project, $this->participantRepo->countActiveProfiles($project))) {
             return $this->failure('De maximale deelnemerscapaciteit is bereikt.');

@@ -77,6 +77,8 @@ final class ProfileAndParticipantsTest extends WebTestCase
         $this->owner = $this->account('leader', true);
         $this->member = $this->account('member', false);
         $this->outsider = $this->account('outsider', false);
+        // De outsider heeft een ingediende aanvraag; daarvoor is een bevestigd e-mailadres vereist.
+        $this->outsider->verifyEmail();
         $org = (new Organisation())->setName('Projectorganisatie')->setSlug('org-'.$this->runId)
             ->setLogoUrl('/uploads/organisation-logo.png')->setStatus($this->fixtureStatus('organisation', 'active'));
         $this->persist($org);
@@ -642,6 +644,33 @@ final class ProfileAndParticipantsTest extends WebTestCase
         self::assertSame($allowed, $result['success']);
         self::assertSame($allowed ? 'accepted' : 'send', $application->getStatus()->getName());
         self::assertSame($allowed ? 1 : 0, $this->em->getRepository(ProjectParticipant::class)->count(['application' => $application]));
+    }
+
+    public function testAcceptanceRejectsApplicantWhoseEmailIsNoLongerVerified(): void
+    {
+        // Een bevestigd account heeft een aanvraag ingediend (setUp); daarna vervalt de bevestiging in de database,
+        // terwijl het beheerde account in de Identity Map nog de oude, bevestigde toestand heeft.
+        $application = $this->em->getRepository(ProjectApplication::class)->findOneBy(['project' => $this->project, 'profile' => $this->outsider->getProfile()]);
+        $pending = $application->getStatus();
+        $participantsBefore = $this->em->getRepository(ProjectParticipant::class)->count(['project' => $this->project]);
+        $this->em->getConnection()->update($this->em->getClassMetadata(Account::class)->getTableName(),
+            ['email_verified_at' => null], ['id' => $this->outsider->getId()], ['id' => 'ulid']);
+        self::assertNotNull($this->outsider->getEmailVerifiedAt());
+
+        $result = self::getContainer()->get(\App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler::class)
+            ->acceptApplication($this->project, (string) $application->getId(), $this->owner->getProfile());
+
+        self::assertFalse($result['success']);
+        self::assertStringContainsString('niet (meer) bevestigd', $result['message']);
+        self::assertSame($pending, $application->getStatus());
+        self::assertSame('send', $application->getStatus()->getName());
+        self::assertNull($application->getReviewerProfile());
+        self::assertNull($application->getReviewedAt());
+        self::assertSame(0, $this->em->getRepository(ProjectParticipant::class)->count(['application' => $application]));
+        self::assertSame($participantsBefore, $this->em->getRepository(ProjectParticipant::class)->count(['project' => $this->project]));
+        // De eerder vertrokken participant van deze aanvrager wordt niet gereactiveerd.
+        $former = $this->em->getRepository(ProjectParticipant::class)->findOneBy(['project' => $this->project, 'profile' => $this->outsider->getProfile()]);
+        self::assertNotNull($former->getLeftAt());
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith(['profile'])]

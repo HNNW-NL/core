@@ -99,6 +99,7 @@ if ($accepting) {
     $applicationId = (string) $application->getId();
     if ($capacityRace) {
         $secondAccount = (new Account())->setUsername('race-second-'.$runId)->setEmail('race-second-'.$runId.'@example.test')->setPasswordHash('unused')->setStatus($active);
+        $secondAccount->verifyEmail();
         $secondProfile = (new Profile())->setAccount($secondAccount)->setFirstName('Second')->setLastName('Applicant')->setAvatarUrl('');
         $secondAccount->setProfile($secondProfile);
         foreach ([$secondAccount, $secondProfile] as $entity) {

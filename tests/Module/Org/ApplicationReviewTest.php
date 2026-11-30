@@ -70,7 +70,8 @@ final class ApplicationReviewTest extends TestCase
     public function testDisplayedAcceptanceMatchesApplicationReview(): void
     {
         $project = $this->openProject();
-        $applicant = (new Profile())->setAccount(new \App\Entity\Account\Account());
+        $applicant = (new Profile())->setAccount($applicantAccount = new \App\Entity\Account\Account());
+        $applicantAccount->verifyEmail();
         $reviewer = new Profile();
         $pending = (new Status())->setScope('ProjectApplication')->setName('send');
         $accepted = (new Status())->setScope('ProjectApplication')->setName('accepted');
