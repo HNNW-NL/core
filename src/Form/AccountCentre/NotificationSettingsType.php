@@ -16,11 +16,7 @@ final class NotificationSettingsType extends AbstractType
     {
         $builder
             ->add('emailNotificationsEnabled', CheckboxType::class, [
-                'label' => 'Nieuwe projecten',
-                'required' => false,
-            ])
-            ->add('newsletterEnabled', CheckboxType::class, [
-                'label' => 'Maandelijkse nieuwsbrief',
+                'label' => 'E-mailnotificaties',
                 'required' => false,
             ]);
     }

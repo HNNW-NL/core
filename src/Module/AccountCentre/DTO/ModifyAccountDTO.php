@@ -12,12 +12,8 @@ class ModifyAccountDTO
     // hoort bij profile
     public ?string $firstName = null;
     public ?string $lastName = null;
+    public ?string $displayName = null;
     public ?string $avatarUrl = null;
     public ?string $location = null;
     public ?string $description = null;
-
-    // hoort bij account_settings
-    public ?string $language = 'nl-NL';
-    public ?string $theme = 'dark';
-    public ?string $profileVisibility = 'private';
 }

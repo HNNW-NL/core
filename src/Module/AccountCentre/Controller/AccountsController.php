@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\Module\AccountCentre\Controller;
 
 use App\Entity\Account\Account;
+use App\Form\AccountCentre\ModifyAccountType;
+use App\Form\AccountCentre\NotificationSettingsType;
+use App\Module\AccountCentre\Service\AccountFormService;
+use Symfony\Component\Form\FormError;
 use App\Entity\Account\AccountSetting;
 use App\Entity\Account\Availability;
 use App\Entity\Account\Notification;
@@ -420,68 +424,63 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/modify', name: 'modify', methods: ['GET', 'POST'])]
-    public function modify(Request $request, EntityManagerInterface $em): Response
-    {
+    public function modify(
+        Request $request,
+        EntityManagerInterface $em,
+        AccountFormService $service,
+    ): Response {
         $account = $this->account();
         $profile = $this->profile($em);
-        $settings = $this->settings($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_modify');
-            $username = trim((string) $request->request->get('username', ''));
-            $first = trim((string) $request->request->get('first_name', ''));
-            $last = trim((string) $request->request->get('last_name', ''));
-            if ($username === '' || $first === '' || $last === '') {
-                $this->addFlash('error', 'Controleer de verplichte velden.');
-            } else {
-                $existingAccount = $em->getRepository(Account::class)
-                    ->findOneBy(['username' => $username]);
+        $dto = $service->profileData($account, $profile);
 
-                if (
-                    $existingAccount !== null
-                    && $existingAccount->getId() !== $account->getId()
-                ) {
-                    $this->addFlash(
-                        'error',
-                        'Deze gebruikersnaam is al in gebruik.'
-                    );
+        $form = $this->createForm(ModifyAccountType::class, $dto);
+        $form->handleRequest($request);
 
-                    return $this->redirectToRoute('account.modify');
-                }
-
-                $account->setUsername($username);
-                $profile->setFirstName($first)
-                    ->setLastName($last)
-                    ->setDisplayName(
-                        trim($request->request->getString('display_name')) ?: null
-                    )
-                    ->setAvatarUrl(trim((string) $request->request->get('avatar_url', '')) ?: null)
-                    ->setLocation(trim((string) $request->request->get('location', '')) ?: null)
-                    ->setDescription(trim((string) $request->request->get('bio', '')) ?: null);
-                $em->flush();
+        if ($form->isSubmitted() && $form->isValid()) {
+            if ($service->updateProfile($account, $profile, $dto)) {
                 $this->addFlash('success', 'Wijzigingen opgeslagen.');
+
+                return $this->redirectToRoute('account.modify');
             }
-            return $this->redirectToRoute('account.modify');
+
+            $form->get('username')->addError(
+                new FormError('Deze gebruikersnaam is al in gebruik.')
+            );
         }
-        return $this->render('pages/account-centre/modify.html.twig', compact('account', 'profile', 'settings'));
+
+        return $this->render('pages/account-centre/modify.html.twig', [
+            'account' => $account,
+            'profile' => $profile,
+            'form' => $form->createView(),
+        ]);
     }
 
     #[Route('/notifications', name: 'notifications', methods: ['GET', 'POST'])]
-    public function notifications(Request $request, EntityManagerInterface $em): Response
-    {
+    public function notifications(
+        Request $request,
+        EntityManagerInterface $em,
+        AccountFormService $service,
+    ): Response {
         $settings = $this->settings($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_notifications');
-            $settings->setEmailNotificationsEnabled(
-                $request->request->has('notify_projects')
-            );
-            $em->flush();
+        $dto = $service->notificationData($settings);
+
+        $form = $this->createForm(NotificationSettingsType::class, $dto);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $service->updateNotifications($settings, $dto);
             $this->addFlash('success', 'Notificatievoorkeuren opgeslagen.');
+
             return $this->redirectToRoute('account.notifications');
         }
+
         return $this->render('pages/account-centre/notifications.html.twig', [
             'settings' => $settings,
+            'form' => $form->createView(),
             'notifications' => $em->getRepository(Notification::class)->findBy(
-                ['account' => $this->account(), 'deletedAt' => null], ['createdAt' => 'DESC'], 50
+                ['account' => $this->account(), 'deletedAt' => null],
+                ['createdAt' => 'DESC'],
+                50
             ),
         ]);
     }
