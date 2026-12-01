@@ -23,6 +23,81 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class ProfileAndParticipantsTest extends WebTestCase
 {
+    #[\PHPUnit\Framework\Attributes\TestWith([0, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([19, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([20, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2000, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([2001, false])]
+    public function testSprintThreeApplicationValidationAndForgedIdentity(int $length, bool $valid): void
+    {
+        $candidate = $this->account('sprint3-applicant', false);
+        $candidate->verifyEmail();
+        $this->em->flush();
+        $this->client->loginUser($candidate);
+        $path = '/projects/'.$this->project->getSlug().'/apply';
+        $page = $this->client->request('GET', $path);
+        $token = $page->filter('input[name="project_apply[_token]"]')->attr('value');
+        $this->client->request('POST', $path, [
+            'project_apply' => ['_token' => $token, 'motivation' => str_repeat('é', $length)],
+            'account_id' => (string) $this->owner->getId(), 'profile_id' => (string) $this->owner->getProfile()->getId(),
+        ]);
+        self::assertResponseStatusCodeSame($valid ? 303 : 422);
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $applications = $em->getRepository(ProjectApplication::class)->findBy(['project' => $this->project->getId(), 'profile' => $candidate->getProfile()->getId()]);
+        foreach ($applications as $application) { $this->owned[] = [ProjectApplication::class, $application->getId()]; }
+        self::assertCount($valid ? 1 : 0, $applications);
+        if ($valid) {
+            self::assertSame((string) $candidate->getId(), (string) $applications[0]->getProfile()->getAccount()->getId());
+            self::assertSame($length, mb_strlen($applications[0]->getMotivation()));
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testSprintThreeParticipantListDoesNotExposeOutsiderTotals(bool $signedIn): void
+    {
+        if ($signedIn) { $this->client->loginUser($this->outsider); }
+        $this->client->request('GET', '/projects/'.$this->project->getSlug().'/participants?page=999');
+        if ($signedIn) { self::assertResponseStatusCodeSame(403); }
+        else { self::assertResponseRedirects('/auth/login'); }
+        foreach (['.participants-heading', '.participant-card', '.participants-pagination', '.project-leader'] as $selector) {
+            self::assertSelectorNotExists($selector);
+        }
+        $html = $this->client->getResponse()->getContent();
+        self::assertStringNotContainsString($this->member->getEmail(), $html);
+        self::assertStringNotContainsString('Geheime motivatie', $html);
+    }
+
+    public function testSprintThreeHiddenParticipantCannotBeOpenedThroughGuessedProfileLink(): void
+    {
+        $this->client->loginUser($this->owner);
+        $this->client->request('GET', '/projects/'.$this->project->getSlug().'/participants');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('a[href="/profile/'.$this->member->getUsername().'"]');
+        $this->client->request('GET', '/profile/'.$this->member->getUsername(), ['account_id' => (string) $this->member->getId()]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSelectorNotExists('#profile');
+        $this->client->loginUser($this->member);
+        $this->client->request('GET', '/profile/'.$this->member->getUsername());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#profile');
+    }
+
+    public function testSprintThreeEmptyParticipantsHaveAStableEmptyState(): void
+    {
+        foreach ($this->em->getRepository(ProjectParticipant::class)->findBy(['project' => $this->project]) as $participant) {
+            $participant->leave();
+        }
+        $this->em->flush();
+        $this->client->loginUser($this->owner);
+        $this->client->request('GET', '/projects/'.$this->project->getSlug().'/participants?page=999');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.participants-heading', '0 deelnemers');
+        self::assertSelectorExists('.participant-empty');
+        self::assertSelectorNotExists('.participant-card');
+        self::assertSelectorNotExists('.participants-pagination');
+    }
+
     private array $owned = [];
     private KernelBrowser $client;
     private EntityManagerInterface $em;
