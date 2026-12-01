@@ -1,0 +1,47 @@
+name: CI Smoke Tests
+
+on:
+  pull_request:
+    branches: [ "**" ]
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: app_test
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: PHP instellen
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_pgsql, intl
+
+      - name: Composer dependencies installeren
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Database migraties uitvoeren
+        env:
+          DATABASE_URL: 'postgresql://app:app@127.0.0.1:5432/app_test?serverVersion=18&charset=utf8'
+        run: php bin/console doctrine:migrations:migrate --no-interaction --env=test
+
+      - name: PHPUnit tests uitvoeren
+        env:
+          DATABASE_URL: 'postgresql://app:app@127.0.0.1:5432/app_test?serverVersion=18&charset=utf8'
+        run: vendor/bin/phpunit

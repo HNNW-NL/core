@@ -19,6 +19,7 @@ use App\Entity\Project\ProjectParticipant;
 use App\Enum\AvailabilityType;
 use App\Enum\DayOfWeek;
 use App\Enum\SkillProficiencyLevel;
+use App\Repository\Project\ProjectRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -381,10 +382,14 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/projects', name: 'projects', methods: ['GET'])]
-    public function projects(EntityManagerInterface $em): Response
+    public function projects(
+        EntityManagerInterface $em,
+        ProjectRepository $projectRepository,
+    ): Response
     {
         $profile = $this->profile($em);
         return $this->render('pages/account-centre/projects.html.twig', [
+            'projects' => $projectRepository->findByProfile($profile),
             'participants' => $em->getRepository(ProjectParticipant::class)->findBy(['profile' => $profile]),
             'applications' => $em->getRepository(ProjectApplication::class)->findBy(['profile' => $profile, 'deletedAt' => null]),
         ]);
