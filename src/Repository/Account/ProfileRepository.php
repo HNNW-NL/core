@@ -7,13 +7,21 @@ use App\Entity\Project\Project;
 use App\Entity\Project\ProjectParticipant;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ProfileRepository extends ServiceEntityRepository
 {
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Profile::class);
+    }
+
+    public function findLatestChanged(int $limit = 100) : array
+    {
+        return $this->createQueryBuilder('p')
+                ->orderBy('p.lastModified', 'DESC')
+                ->setMaxResults($limit)
+                ->getQuery()
+                ->getResult();
     }
 
     public function search(string $query): array
