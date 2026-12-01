@@ -3,11 +3,11 @@
 namespace App\Module\Main\Controller;
 
 use App\Entity\Project\Project;
-use App\Module\Main\Handler\GetProjectWorkPackagesHandler;
 use App\Module\Main\Handler\WorkPackageTaskEnrollmentHandler;
 use App\Module\Main\Service\CurrentProfileProvider;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectRepository;
+use App\Repository\Project\WorkPackageRepository;
 use App\Security\Voter\ProjectVoter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -19,9 +19,18 @@ use Symfony\Component\Routing\Attribute\Route;
 final class ProjectsController extends AbstractController
 {
     #[Route('', name: 'home', methods: ['GET'])]
-    public function index(): Response
+    public function index(ProjectRepository $projectRepository): Response
     {
-        return $this->render('pages/main/projects.html.twig');
+        $projects = $projectRepository->createQueryBuilder('p')
+            ->andWhere('p.deletedAt IS NULL')
+            ->andWhere('p.publishedAt IS NOT NULL')
+            ->andWhere('p.visibility = :visibility')
+            ->setParameter('visibility', 'public')
+            ->orderBy('p.publishedAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+
+        return $this->render('pages/main/projects.html.twig', ['projects' => $projects]);
     }
 
     #[Route('/{slug}', name: 'detail', methods: ['GET'])]
@@ -42,10 +51,12 @@ final class ProjectsController extends AbstractController
     }
 
     #[Route('/{slug}/apply', name: 'apply', methods: ['GET'])]
-    public function apply(string $slug): Response
+    public function apply(string $slug, ProjectRepository $projectRepository): Response
     {
+        $project = $this->getProjectAndCheckViewAccess($slug, $projectRepository, true);
         return $this->render('pages/main/projects/apply.html.twig', [
             'slug' => $slug,
+            'project' => $project,
         ]);
     }
 
@@ -101,6 +112,7 @@ final class ProjectsController extends AbstractController
     public function tasks(
         string $slug,
         ProjectRepository $projectRepository,
+        WorkPackageRepository $workPackageRepository,
     ): Response {
         $project = $this->getProjectAndCheckViewAccess(
             $slug,
@@ -110,12 +122,17 @@ final class ProjectsController extends AbstractController
         return $this->render('pages/main/projects/tasks.html.twig', [
             'slug' => $slug,
             'project' => $project,
+            'packageTasks' => array_merge([], ...array_map(
+                static fn ($workPackage): array => $workPackage->getWorkPackageTasks()->toArray(),
+                $workPackageRepository->findActiveByProject($project)
+            )),
         ]);
     }
 
-    #[Route('/{slug}/tasks/{taskId}/enroll', name: 'tasks.enroll', methods: ['POST'])]
+    #[Route('/{slug}/work-packages/{workPackageId}/tasks/{taskId}/enroll', name: 'tasks.enroll', methods: ['POST'])]
     public function enrollTask(
         string $slug,
+        string $workPackageId,
         string $taskId,
         Request $request,
         ProjectRepository $projectRepository,
@@ -136,7 +153,10 @@ final class ProjectsController extends AbstractController
 
             return $this->redirectToRoute(
                 'main.projects.workPackages',
-                ['slug' => $slug],
+                [
+                    'slug' => $slug,
+                    '_fragment' => 'work-package-' . $workPackageId,
+                ],
                 Response::HTTP_SEE_OTHER
             );
         }
@@ -151,7 +171,8 @@ final class ProjectsController extends AbstractController
 
         $packageTask = $packageTaskRepository->findOneForProject(
             $taskId,
-            $project
+            $project,
+            $workPackageId
         );
 
         if ($packageTask === null) {
@@ -168,7 +189,10 @@ final class ProjectsController extends AbstractController
 
             return $this->redirectToRoute(
                 'main.projects.workPackages',
-                ['slug' => $slug],
+                [
+                    'slug' => $slug,
+                    '_fragment' => 'work-package-' . $workPackageId,
+                ],
                 Response::HTTP_SEE_OTHER
             );
         }
@@ -176,6 +200,7 @@ final class ProjectsController extends AbstractController
         $result = $workPackageTaskEnrollmentHandler->handle(
             $project,
             $taskId,
+            $workPackageId,
             $profile
         );
 
@@ -186,7 +211,10 @@ final class ProjectsController extends AbstractController
 
         return $this->redirectToRoute(
             'main.projects.workPackages',
-            ['slug' => $slug],
+            [
+                    'slug' => $slug,
+                    '_fragment' => 'work-package-' . $workPackageId,
+                ],
             Response::HTTP_SEE_OTHER
         );
     }
@@ -210,7 +238,7 @@ final class ProjectsController extends AbstractController
     #[Route('/{slug}/work-packages', name: 'workPackages', methods: ['GET'])]
     public function workPackages(
         string $slug,
-        GetProjectWorkPackagesHandler $handler,
+        WorkPackageRepository $workPackageRepository,
         ProjectRepository $projectRepository,
     ): Response {
         $project = $this->getProjectAndCheckViewAccess(
@@ -221,7 +249,7 @@ final class ProjectsController extends AbstractController
         return $this->render('pages/main/projects/work-packages.html.twig', [
             'slug' => $slug,
             'project' => $project,
-            'workPackages' => $handler->handle($slug),
+            'workPackages' => $workPackageRepository->findActiveByProject($project),
         ]);
     }
 
@@ -240,10 +268,11 @@ final class ProjectsController extends AbstractController
             throw $this->createNotFoundException('Project niet gevonden.');
         }
 
-        if (
-            !$allowPublicAccess
-            || $project->getVisibility() === 'private'
-        ) {
+        if ($allowPublicAccess && $project->getVisibility() === 'public' && $project->getPublishedAt() !== null) {
+            return $project;
+        }
+
+        if (!$allowPublicAccess || $project->getVisibility() !== 'public' || $project->getPublishedAt() === null) {
             $this->denyAccessUnlessGranted(ProjectVoter::VIEW, $project);
         }
 
