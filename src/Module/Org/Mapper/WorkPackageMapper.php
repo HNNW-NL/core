@@ -50,7 +50,7 @@ class WorkPackageMapper
     {
         return match (strtolower($statusName)) {
             'bezig', 'in progress', 'in_progress' => 'busy',
-            'gereed', 'done', 'completed', 'complete' => 'done',
+            'gereed', 'done', 'completed', 'complete', 'afgerond' => 'done',
             default => 'open',
         };
     }
@@ -120,14 +120,14 @@ class WorkPackageMapper
     {
         return match (strtolower($statusName)) {
             'bezig', 'in progress', 'in_progress' => 'busy',
-            'gereed', 'done', 'completed', 'complete' => 'done',
+            'gereed', 'done', 'completed', 'complete', 'afgerond' => 'done',
             default => 'open',
         };
     }
 
     private function isCompletedStatus(string $statusName): bool
     {
-        return in_array(strtolower($statusName), ['gereed', 'done', 'completed', 'complete'], true);
+        return in_array(strtolower($statusName), ['gereed', 'done', 'completed', 'complete', 'afgerond'], true);
     }
 
     private function getAssignedName(?object $profile): ?string

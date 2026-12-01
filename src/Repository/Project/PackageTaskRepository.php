@@ -7,6 +7,8 @@ use App\Entity\Project\PackageTask;
 use App\Entity\Project\Project;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -37,6 +39,7 @@ class PackageTaskRepository extends ServiceEntityRepository
         Ulid|string $taskId,
         Project $project,
         Ulid|string|null $workPackageId = null,
+        bool $lockForUpdate = false,
     ): ?PackageTask {
         try {
             $taskId = $taskId instanceof Ulid
@@ -64,7 +67,14 @@ class PackageTaskRepository extends ServiceEntityRepository
                 ->setParameter('workPackageId', $workPackageId, 'ulid');
         }
 
-        return $qb->getQuery()->getOneOrNullResult();
+        $query = $qb->getQuery();
+
+        if ($lockForUpdate) {
+            $query->setLockMode(LockMode::PESSIMISTIC_WRITE);
+            $query->setHint(Query::HINT_REFRESH, true);
+        }
+
+        return $query->getOneOrNullResult();
     }
 
     /**

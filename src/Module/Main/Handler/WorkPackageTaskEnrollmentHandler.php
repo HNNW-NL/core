@@ -15,13 +15,8 @@ final readonly class WorkPackageTaskEnrollmentHandler
     ) {
     }
 
-    public function handle(
-        Project $project,
-        Ulid|string $taskId,
-        Ulid|string $workPackageId,
-        Profile $profile,
-    ): WorkPackageTaskEnrollmentResult
+    public function handle(Project $project, Ulid|string $taskId, Profile $profile): WorkPackageTaskEnrollmentResult
     {
-        return $this->workPackageTaskEnrollmentService->enroll($project, $taskId, $workPackageId, $profile);
+        return $this->workPackageTaskEnrollmentService->enroll($project, $taskId, $profile);
     }
 }

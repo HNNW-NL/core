@@ -13,7 +13,7 @@ final class WorkPackageWorkflowService
         'Assigned' => ['Closed', 'Cancelled'],
         'Closed' => [],
         'Cancelled' => [],
-    ];
+];
 
     public function canTransition(string $currentStatus, string $newStatus): bool
     {

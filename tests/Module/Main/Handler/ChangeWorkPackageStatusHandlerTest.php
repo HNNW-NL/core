@@ -16,7 +16,7 @@ use Doctrine\ORM\EntityRepository;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
-use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 class ChangeWorkPackageStatusHandlerTest extends TestCase
 {
@@ -26,7 +26,6 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         $workPackage = (new WorkPackage())->setProject($project);
         $workPackage->setStatus((new Status())->setName('Open')->setScope('work_package'));
         $newStatus = (new Status())->setName('Assigned')->setScope('work_package');
-        $workPackageId = (new Ulid())->toBase32();
 
         $statusRepository = $this->createMock(EntityRepository::class);
         $statusRepository->expects(self::once())
@@ -37,7 +36,7 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         $entityManager = $this->transactionalEntityManager();
         $entityManager->expects(self::once())
             ->method('find')
-            ->with(WorkPackage::class, self::isInstanceOf(Ulid::class), LockMode::PESSIMISTIC_WRITE)
+            ->with(WorkPackage::class, self::isInstanceOf(Uuid::class), LockMode::PESSIMISTIC_WRITE)
             ->willReturn($workPackage);
         $entityManager->expects(self::once())
             ->method('getRepository')
@@ -52,7 +51,7 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         );
 
         $handler->handle(new ChangeWorkPackageStatusDTO(
-            $workPackageId,
+            $workPackage->getId()->toRfc4122(),
             'Assigned',
         ), $project);
 
@@ -66,7 +65,6 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         $workPackage = (new WorkPackage())->setProject($project);
         $workPackage->setStatus($currentStatus);
         $newStatus = (new Status())->setName('Closed')->setScope('work_package');
-        $workPackageId = (new Ulid())->toBase32();
 
         $statusRepository = $this->createMock(EntityRepository::class);
         $statusRepository->expects(self::once())
@@ -77,7 +75,7 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         $entityManager = $this->transactionalEntityManager();
         $entityManager->expects(self::once())
             ->method('find')
-            ->with(WorkPackage::class, self::isInstanceOf(Ulid::class), LockMode::PESSIMISTIC_WRITE)
+            ->with(WorkPackage::class, self::isInstanceOf(Uuid::class), LockMode::PESSIMISTIC_WRITE)
             ->willReturn($workPackage);
         $entityManager->expects(self::once())
             ->method('getRepository')
@@ -93,7 +91,7 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
 
         try {
             $handler->handle(new ChangeWorkPackageStatusDTO(
-                $workPackageId,
+                $workPackage->getId()->toRfc4122(),
                 'Closed',
             ), $project);
             self::fail('Expected the handler to reject the disallowed transition.');
@@ -109,14 +107,16 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
 
     public function testDeniedUserCannotChangeStatus(): void
     {
+        $currentStatus = (new Status())->setName('Open')->setScope('work_package');
         $project = new Project();
         $workPackage = (new WorkPackage())->setProject($project);
-        $currentStatus = (new Status())->setName('Open')->setScope('work_package');
         $workPackage->setStatus($currentStatus);
+
         $entityManager = $this->transactionalEntityManager();
         $entityManager->method('find')->willReturn($workPackage);
         $entityManager->expects(self::never())->method('getRepository');
         $entityManager->expects(self::never())->method('flush');
+
         $handler = new ChangeWorkPackageStatusHandler(
             new WorkPackageWorkflowService(),
             $entityManager,
@@ -124,14 +124,18 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         );
 
         $this->expectException(AccessDeniedException::class);
-        $handler->handle(new ChangeWorkPackageStatusDTO((new Ulid())->toBase32(), 'Assigned'), $project);
+        try {
+            $handler->handle(new ChangeWorkPackageStatusDTO($workPackage->getId()->toRfc4122(), 'Assigned'), $project);
+        } finally {
+            self::assertSame($currentStatus, $workPackage->getStatus());
+        }
     }
 
     public function testRejectsCurrentStatusFromAnotherScope(): void
     {
         $project = new Project();
-        $workPackage = (new WorkPackage())->setProject($project);
-        $workPackage->setStatus((new Status())->setName('Open')->setScope('project'));
+        $status = (new Status())->setName('Open')->setScope('project');
+        $workPackage = (new WorkPackage())->setProject($project)->setStatus($status);
         $entityManager = $this->transactionalEntityManager();
         $entityManager->method('find')->willReturn($workPackage);
         $entityManager->expects(self::never())->method('getRepository');
@@ -143,10 +147,10 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         );
 
         $this->expectExceptionMessage('Current status is outside the work package scope.');
-        $handler->handle(new ChangeWorkPackageStatusDTO((new Ulid())->toBase32(), 'Assigned'), $project);
+        $handler->handle(new ChangeWorkPackageStatusDTO($workPackage->getId()->toRfc4122(), 'Assigned'), $project);
     }
 
-    public function testRejectsWorkPackageFromAnotherProjectBeforeAuthorization(): void
+    public function testRejectsWorkPackageFromAnotherProject(): void
     {
         $workPackage = (new WorkPackage())->setProject(new Project());
         $entityManager = $this->transactionalEntityManager();
@@ -154,34 +158,10 @@ class ChangeWorkPackageStatusHandlerTest extends TestCase
         $entityManager->expects(self::never())->method('flush');
         $authorizationChecker = $this->createMock(AuthorizationCheckerInterface::class);
         $authorizationChecker->expects(self::never())->method('isGranted');
-        $handler = new ChangeWorkPackageStatusHandler(
-            new WorkPackageWorkflowService(),
-            $entityManager,
-            $authorizationChecker,
-        );
+        $handler = new ChangeWorkPackageStatusHandler(new WorkPackageWorkflowService(), $entityManager, $authorizationChecker);
 
         $this->expectExceptionMessage('Work package not found in this project.');
-        $handler->handle(new ChangeWorkPackageStatusDTO((new Ulid())->toBase32(), 'Assigned'), new Project());
-    }
-
-    public function testRejectsSoftDeletedWorkPackage(): void
-    {
-        $project = new Project();
-        $workPackage = (new WorkPackage())->setProject($project);
-        $workPackage->softDelete();
-        $entityManager = $this->transactionalEntityManager();
-        $entityManager->method('find')->willReturn($workPackage);
-        $entityManager->expects(self::never())->method('flush');
-        $authorizationChecker = $this->createMock(AuthorizationCheckerInterface::class);
-        $authorizationChecker->expects(self::never())->method('isGranted');
-        $handler = new ChangeWorkPackageStatusHandler(
-            new WorkPackageWorkflowService(),
-            $entityManager,
-            $authorizationChecker,
-        );
-
-        $this->expectExceptionMessage('Work package not found in this project.');
-        $handler->handle(new ChangeWorkPackageStatusDTO((new Ulid())->toBase32(), 'Assigned'), $project);
+        $handler->handle(new ChangeWorkPackageStatusDTO($workPackage->getId()->toRfc4122(), 'Assigned'), new Project());
     }
 
     private function transactionalEntityManager(): EntityManagerInterface

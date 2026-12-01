@@ -18,11 +18,15 @@ final readonly class WorkPackageOverview
 
     public function getCompletedTaskCount(): int
     {
-        $completedStatuses = ['gereed', 'done', 'completed', 'complete'];
+        $completedStatuses = ['gereed', 'done', 'completed', 'complete', 'afgerond'];
         $completedTaskCount = 0;
 
         foreach ($this->packageTasks as $packageTask) {
-            $statusName = strtolower($packageTask->getStatus()?->getName() ?? '');
+            if ($packageTask->getDeletedAt() !== null) {
+                continue;
+            }
+
+            $statusName = strtolower(trim($packageTask->getStatus()?->getName() ?? ''));
 
             if (in_array($statusName, $completedStatuses, true)) {
                 $completedTaskCount++;

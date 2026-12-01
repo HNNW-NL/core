@@ -7,7 +7,6 @@ use App\Entity\Project\Project;
 use App\Entity\Project\ProjectParticipant;
 use App\Entity\Project\ProjectApplication;
 use Doctrine\DBAL\LockMode;
-use Symfony\Bridge\Doctrine\Types\UlidType;
 use Symfony\Component\Uid\Ulid;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -30,7 +29,11 @@ class ProjectParticipantRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('participant')
             ->andWhere('participant.project = :project')
             ->andWhere('participant.profile = :profile')
-            ->andWhere('participant.joinedAt IS NOT NULL')
+            ->innerJoin('participant.status', 'participantStatus')
+            ->andWhere('participant.joinedAt <= :now')
+            ->andWhere('LOWER(participantStatus.name) IN (:activeStatuses)')
+            ->setParameter('now', new \DateTimeImmutable())
+            ->setParameter('activeStatuses', ['active', 'actief'])
             ->andWhere('participant.leftAt IS NULL')
             ->setParameter('project', $project)
             ->setParameter('profile', $profile)
@@ -58,8 +61,8 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('pp.profile = :profile')
             ->andWhere('pp.leftAt IS NULL')
             ->andWhere('pp.joinedAt IS NOT NULL')
-            ->setParameter('project', $project)
-            ->setParameter('profile', $profile)
+            ->setParameter('project', $project->getId(), 'ulid')
+            ->setParameter('profile', $profile->getId(), 'ulid')
             ->orderBy('pp.joinedAt', 'DESC')
             ->setMaxResults(1)
             ->getQuery()
@@ -68,7 +71,7 @@ class ProjectParticipantRepository extends ServiceEntityRepository
 
     public function isActiveParticipant(Project $project, Profile $profile): bool
     {
-        return $this->findActiveParticipantsByProjectAndProfile($project, $profile) !== [];
+        return $this->findActiveParticipant($project, $profile) !== null;
     }
 
     /**
@@ -86,7 +89,8 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('application.project = :project')
             ->andWhere('application.deletedAt IS NULL')
             ->setParameter('project', $project)
-            ->orderBy('application.createdAt', 'DESC')
+            ->orderBy('application.lastModified', 'DESC')
+            ->addOrderBy('application.id', 'DESC')
             ->getQuery()
             ->getResult();
     }
@@ -107,7 +111,7 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('application.id = :id')
             ->andWhere('application.project = :project')
             ->andWhere('application.deletedAt IS NULL')
-            ->setParameter('id', Ulid::fromString($applicationId), UlidType::NAME)
+            ->setParameter('id', Ulid::fromString($applicationId), 'ulid')
             ->setParameter('project', $project)
             ->getQuery();
 

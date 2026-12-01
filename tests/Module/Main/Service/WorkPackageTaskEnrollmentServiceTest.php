@@ -12,6 +12,7 @@ use App\Repository\Common\StatusRepository;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectParticipantRepository;
 use PHPUnit\Framework\TestCase;
+use Doctrine\ORM\EntityManagerInterface;
 
 final class WorkPackageTaskEnrollmentServiceTest extends TestCase
 {
@@ -47,7 +48,7 @@ final class WorkPackageTaskEnrollmentServiceTest extends TestCase
         $taskRepository = $this->createMock(PackageTaskRepository::class);
         $taskRepository->expects(self::once())
             ->method('findOneForProject')
-            ->with($taskId, $project)
+            ->with($taskId, $project, null, true)
             ->willReturn(null);
         $taskRepository->expects(self::never())->method('save');
 
@@ -65,7 +66,9 @@ final class WorkPackageTaskEnrollmentServiceTest extends TestCase
     {
         $project = new Project();
         $profile = new Profile();
-        $task = new PackageTask();
+        $task = (new PackageTask())->setStatus(
+            (new Status())->setName('open')->setScope('package_task')
+        );
         $participantRepository = $this->activeParticipantRepository($project, $profile);
         $taskRepository = $this->createMock(PackageTaskRepository::class);
         $taskRepository->method('findOneForProject')->willReturn($task);
@@ -115,17 +118,19 @@ final class WorkPackageTaskEnrollmentServiceTest extends TestCase
     {
         $project = new Project();
         $profile = new Profile();
-        $task = new PackageTask();
+        $task = (new PackageTask())->setStatus(
+            (new Status())->setName('open')->setScope('package_task')
+        );
         $assignedStatus = (new Status())->setName('assigned')->setScope('package_task');
         $participantRepository = $this->activeParticipantRepository($project, $profile);
         $taskRepository = $this->createMock(PackageTaskRepository::class);
         $taskRepository->method('findOneForProject')->willReturn($task);
         $taskRepository->method('isAssignedToProfile')->willReturn(false);
-        $taskRepository->expects(self::once())->method('save')->with($task);
+        $taskRepository->expects(self::once())->method('save')->with($task, false);
         $statusRepository = $this->createMock(StatusRepository::class);
         $statusRepository->expects(self::once())
             ->method('findFirstByScopeAndNames')
-            ->with('package_task', ['assigned', 'toegewezen', 'in progress', 'in-progress', 'in behandeling', 'bezig'])
+            ->with('package_task', ['assigned', 'toegewezen', 'in progress', 'in-progress', 'in_progress', 'in behandeling', 'bezig'])
             ->willReturn($assignedStatus);
 
         $result = $this->createService($taskRepository, $participantRepository, $statusRepository)->enroll(
@@ -141,16 +146,18 @@ final class WorkPackageTaskEnrollmentServiceTest extends TestCase
         self::assertSame($assignedStatus, $task->getStatus());
     }
 
-    public function testStillAssignsTaskWhenNoAssignedStatusIsConfigured(): void
+    public function testRejectsEnrollmentWhenNoAssignedStatusIsConfigured(): void
     {
         $project = new Project();
         $profile = new Profile();
-        $task = new PackageTask();
+        $task = (new PackageTask())->setStatus(
+            (new Status())->setName('open')->setScope('package_task')
+        );
         $participantRepository = $this->activeParticipantRepository($project, $profile);
         $taskRepository = $this->createMock(PackageTaskRepository::class);
         $taskRepository->method('findOneForProject')->willReturn($task);
         $taskRepository->method('isAssignedToProfile')->willReturn(false);
-        $taskRepository->expects(self::once())->method('save')->with($task);
+        $taskRepository->expects(self::never())->method('save');
         $statusRepository = $this->createStub(StatusRepository::class);
         $statusRepository->method('findFirstByScopeAndNames')->willReturn(null);
 
@@ -160,9 +167,9 @@ final class WorkPackageTaskEnrollmentServiceTest extends TestCase
             $profile,
         );
 
-        self::assertSame(WorkPackageTaskEnrollmentStatus::Success, $result->status);
-        self::assertSame($profile, $task->getAssignedProfile());
-        self::assertNull($task->getStatus());
+        self::assertSame(WorkPackageTaskEnrollmentStatus::StatusUnavailable, $result->status);
+        self::assertNull($task->getAssignedProfile());
+        self::assertSame('open', $task->getStatus()?->getName());
     }
 
     private function createService(
@@ -170,10 +177,17 @@ final class WorkPackageTaskEnrollmentServiceTest extends TestCase
         ProjectParticipantRepository $participantRepository,
         ?StatusRepository $statusRepository = null,
     ): WorkPackageTaskEnrollmentService {
+        $entityManager = $this->createStub(EntityManagerInterface::class);
+        $entityManager->method('wrapInTransaction')
+            ->willReturnCallback(
+                static fn (callable $callback) => $callback($entityManager)
+            );
+
         return new WorkPackageTaskEnrollmentService(
             $taskRepository,
             $participantRepository,
             $statusRepository ?? $this->createStub(StatusRepository::class),
+            $entityManager,
         );
     }
 

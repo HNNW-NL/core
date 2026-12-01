@@ -26,7 +26,7 @@ final class WorkPackageOverviewTest extends TestCase
 
         $overview = new WorkPackageOverview(
             $workPackage,
-            $workPackage->getPackageTasks()->toArray(),
+            $workPackage->getWorkPackageTasks()->toArray(),
         );
 
         self::assertSame(1, $overview->getCompletedTaskCount());

@@ -4,7 +4,7 @@ namespace App\Security\Voter;
 
 use App\Entity\Account\Account;
 use App\Entity\Project\Project;
-use App\Entity\Project\ProjectRole;
+use App\Security\ProjectPermission;
 use App\Repository\Project\ProjectParticipantRepository;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
@@ -13,6 +13,7 @@ use Symfony\Component\Security\Core\Authorization\Voter\Voter;
 class ProjectVoter extends Voter
 {
     public const VIEW = 'PROJECT_VIEW';
+    public const VIEW_PARTICIPANTS = 'PROJECT_VIEW_PARTICIPANTS';
     public const EDIT = 'PROJECT_EDIT';
     public const DELETE = 'PROJECT_DELETE';
 
@@ -26,6 +27,7 @@ class ProjectVoter extends Voter
         return $subject instanceof Project
             && in_array($attribute, [
                 self::VIEW,
+                self::VIEW_PARTICIPANTS,
                 self::EDIT,
                 self::DELETE,
             ], true);
@@ -93,13 +95,16 @@ class ProjectVoter extends Voter
          */
         return match ($attribute) {
             self::VIEW =>
-                $role->hasPermission(ProjectRole::PERMISSION_VIEW),
+                ProjectPermission::VIEW->in($role->getPermissionsMask()),
+
+            self::VIEW_PARTICIPANTS =>
+                ProjectPermission::VIEW->in($role->getPermissionsMask()),
 
             self::EDIT =>
-                $role->hasPermission(ProjectRole::PERMISSION_EDIT),
+                ProjectPermission::EDIT->in($role->getPermissionsMask()),
 
             self::DELETE =>
-                $role->hasPermission(ProjectRole::PERMISSION_DELETE),
+                ProjectPermission::DELETE->in($role->getPermissionsMask()),
 
             default => false,
         };

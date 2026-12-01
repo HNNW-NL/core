@@ -4,8 +4,8 @@ namespace App\Tests\Security;
 
 use App\Entity\Account\Account;
 use App\Security\AccountUserProvider;
-use Doctrine\Persistence\ManagerRegistry;
-use Doctrine\Persistence\ObjectRepository;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\EntityRepository;
 use PHPUnit\Framework\TestCase;
 
 final class AccountUserProviderTest extends TestCase
@@ -15,13 +15,13 @@ final class AccountUserProviderTest extends TestCase
         $account = (new Account())
             ->setUsername('MichaelHNNWTest')
             ->setEmail('michael@hnnw.nl');
-        $repository = $this->createMock(ObjectRepository::class);
+        $repository = $this->createMock(EntityRepository::class);
         $repository->expects(self::once())
             ->method('findOneBy')
             ->with(['username' => 'MichaelHNNWTest'])
             ->willReturn($account);
 
-        $provider = new AccountUserProvider($this->registryWithRepository($repository));
+        $provider = new AccountUserProvider($this->entityManagerWithRepository($repository));
 
         self::assertSame($account, $provider->loadUserByIdentifier('MichaelHNNWTest'));
     }
@@ -31,20 +31,24 @@ final class AccountUserProviderTest extends TestCase
         $account = (new Account())
             ->setUsername('MichaelHNNWTest')
             ->setEmail('michael@hnnw.nl');
-        $repository = $this->createMock(ObjectRepository::class);
-        $repository->expects(self::once())
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->expects(self::exactly(2))
             ->method('findOneBy')
-            ->with(['email' => 'michael@hnnw.nl'])
-            ->willReturn($account);
+            ->willReturnCallback(
+                static fn (array $criteria) =>
+                    $criteria === ['email' => 'michael@hnnw.nl']
+                        ? $account
+                        : null
+            );
 
-        $provider = new AccountUserProvider($this->registryWithRepository($repository));
+        $provider = new AccountUserProvider($this->entityManagerWithRepository($repository));
 
         self::assertSame($account, $provider->loadUserByIdentifier('michael@hnnw.nl'));
     }
 
-    private function registryWithRepository(ObjectRepository $repository): ManagerRegistry
+    private function entityManagerWithRepository(EntityRepository $repository): EntityManagerInterface
     {
-        $registry = $this->createMock(ManagerRegistry::class);
+        $registry = $this->createMock(EntityManagerInterface::class);
         $registry->expects(self::once())
             ->method('getRepository')
             ->with(Account::class)

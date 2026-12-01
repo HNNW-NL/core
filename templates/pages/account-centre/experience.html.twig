@@ -42,8 +42,8 @@
                         <div class="account-card-content">
                             <h3>{{ experience.jobTitle }}</h3>
                             <p class="account-card-meta">
-                                <strong>Bedrijf:</strong> {{ experience.organisationName }} |
-                                <strong>Type:</strong> {{ experience.employmentType|default('Onbekend') }} |
+                                <strong>Bedrijf:</strong> {{ experience.displayOrganisationName }} |
+                                <strong>Type:</strong> {{ 'Werkervaring' }} |
                                 <strong>Periode:</strong>
                                 {{ experience.startDate|date('M Y') }} -
                                 {% if experience.isCurrent %}
@@ -59,7 +59,10 @@
                             {% endif %}
                         </div>
 
-                        <form action="{{ path('account.experience_delete', {'id': experience.id}) }}" method="POST" onsubmit="return confirm('Weet je zeker dat je deze ervaring wilt verwijderen?');">
+                        <a href="{{ path('account.modify_experience', {id: experience.id}) }}"
+                           class="btn-cancel">Bewerken</a>
+
+                        <form action="{{ path('account.experience_delete', {'id': experience.id}) }}" method="POST" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-message-value="Weet je zeker dat je deze ervaring wilt verwijderen?">
                             <input type="hidden" name="_token" value="{{ csrf_token('delete_experience' ~ experience.id) }}">
                             <button type="submit" class="btn-card-cancel">Verwijderen</button>
                         </form>
@@ -76,46 +79,7 @@
                 <p>Vul de onderstaande velden in om een werkgever of project toe te voegen aan je profiel.</p>
             </div>
 
-            <form action="{{ path('account.experience') }}" method="POST" class="account-form">
-                <input type="hidden" name="_token" value="{{ csrf_token('account_experience') }}">
-
-                <div class="form-group">
-                    <label for="exp-job-title">Titel / Functietitel</label>
-                    <input type="text" id="exp-job-title" name="job_title" placeholder="bijv. Full Stack Developer" required>
-                </div>
-
-                <div class="form-group">
-                    <label for="exp-organisation">Bedrijf of Organisatie</label>
-                    <input type="text" id="exp-organisation" name="organisation_name" placeholder="bijv. Uw Bedrijf B.V." required>
-                </div>
-
-                <div class="form-group checkbox-group">
-                    <input type="checkbox" id="exp-is-current" name="is_current" value="1">
-                    <label for="exp-is-current">Ik ben momenteel werkzaam in deze functie</label>
-                </div>
-
-                <div class="form-group-row">
-                    <div class="form-group">
-                        <label for="exp-start-date">Startdatum</label>
-                        <input type="date" id="exp-start-date" name="start_date" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="exp-end-date">Einddatum</label>
-                        <input type="date" id="exp-end-date" name="end_date">
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label for="exp-description">Beschrijving</label>
-                    <textarea id="exp-description" name="description" rows="5" placeholder="Vertel kort wat je verantwoordelijkheden en prestaties waren..."></textarea>
-                </div>
-
-                <div class="form-actions-row">
-                    <button type="submit">Ervaring Opslaan</button>
-                    <a href="{{ path('account.home') }}" class="btn-cancel">Annuleren</a>
-                </div>
-            </form>
+            {% include 'pages/account-centre/_experience_form.html.twig' %}
         </div>
 
     </div>

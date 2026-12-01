@@ -20,7 +20,7 @@ class SmokeTest extends WebTestCase
     public function testAccountRouteRedirectsOrProtects(): void
     {
         $client = static::createClient();
-        
+
         $client->request('GET', '/account');
         $this->assertResponseStatusCodeSame(302);
     }

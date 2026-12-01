@@ -5,6 +5,16 @@ declare(strict_types=1);
 namespace App\Module\AccountCentre\Controller;
 
 use App\Entity\Account\Account;
+use App\Form\AccountCentre\ModifyAccountType;
+use App\Form\AccountCentre\ExperienceType;
+use App\Form\AccountCentre\AvailabilityType as AvailabilityFormType;
+use App\Module\AccountCentre\DTO\ExperienceDTO;
+use App\Module\AccountCentre\DTO\AvailabilityDTO;
+use App\Module\AccountCentre\Service\ExperienceFormService;
+use App\Module\AccountCentre\Service\AvailabilityFormService;
+use App\Form\AccountCentre\NotificationSettingsType;
+use App\Module\AccountCentre\Service\AccountFormService;
+use Symfony\Component\Form\FormError;
 use App\Entity\Account\AccountSetting;
 use App\Entity\Account\Availability;
 use App\Entity\Account\Notification;
@@ -19,8 +29,8 @@ use App\Entity\Project\ProjectParticipant;
 use App\Enum\AvailabilityType;
 use App\Enum\DayOfWeek;
 use App\Enum\SkillProficiencyLevel;
-use App\Repository\Project\ProjectRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\DBAL\LockMode;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -94,106 +104,165 @@ final class AccountsController extends AbstractController
     #[Route('/applications', name: 'applications', methods: ['GET'])]
     public function applications(EntityManagerInterface $em): Response
     {
+        $profile = $this->profile($em);
+
+        $applications = $em->getRepository(ProjectApplication::class)->findBy(
+            ['profile' => $profile, 'deletedAt' => null],
+            ['lastModified' => 'DESC', 'id' => 'DESC']
+        );
+
         return $this->render('pages/account-centre/applications.html.twig', [
-            'profile' => $this->profile($em),
+            'profile' => $profile,
+            'applications' => $applications,
         ]);
     }
 
     #[Route('/applications/{id}/cancel', name: 'applications_cancel', methods: ['POST'])]
-    public function applicationsCancel(string $id, Request $request, EntityManagerInterface $em): Response
-    {
+    public function applicationsCancel(
+        string $id,
+        Request $request,
+        EntityManagerInterface $em
+    ): Response {
+        $profile = $this->profile($em);
+
         $application = $em->getRepository(ProjectApplication::class)->find($id);
+
         if (!$application || $application->getDeletedAt() !== null) {
             throw $this->createNotFoundException('Aanmelding niet gevonden.');
         }
-        if ($application->getProfile()?->getId()->toString() !== $this->profile($em)->getId()->toString()) {
+
+        if ($application->getProfile()?->getId()->toString() !== $profile->getId()->toString()) {
             throw $this->createAccessDeniedException();
         }
+
         $this->csrf($request, 'cancel_application' . $id);
-        if ($application->getParticipant() !== null) {
-            $this->addFlash('error', 'Een geaccepteerde aanmelding kan niet op deze manier worden ingetrokken.');
-        } else {
-            $application->softDelete();
-            $em->flush();
+
+        $cancelled = $em->wrapInTransaction(
+            function () use ($em, $application, $profile): bool {
+                $project = $application->getProject();
+
+                $em->lock($project, LockMode::PESSIMISTIC_WRITE);
+                $em->refresh($application, LockMode::PESSIMISTIC_WRITE);
+
+                if (
+                    $application->getDeletedAt() !== null
+                    || $application->getProfile()?->getId()->toString() !== $profile->getId()->toString()
+                    || $application->getParticipant() !== null
+                    || $application->getStatus()?->getName() !== 'send'
+                ) {
+                    return false;
+                }
+
+                $application->softDelete();
+
+                return true;
+            }
+        );
+
+        if ($cancelled) {
             $this->addFlash('success', 'Aanmelding ingetrokken.');
+        } else {
+            $this->addFlash(
+                'error',
+                'Alleen openstaande aanmeldingen kunnen worden ingetrokken.'
+            );
         }
+
         return $this->redirectToRoute('account.applications');
     }
 
     #[Route('/availability', name: 'availability', methods: ['GET', 'POST'])]
-    public function availability(Request $request, EntityManagerInterface $em): Response
-    {
+    public function availability(
+        Request $request,
+        EntityManagerInterface $em,
+        AvailabilityFormService $service,
+    ): Response {
         $profile = $this->profile($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_availability');
-            $from = $this->date((string) $request->request->get('start_date', ''));
-            $until = $this->date((string) $request->request->get('end_date', ''));
-            $raw = $request->request->all('days_config');
-            if (!$from || ($until && $until < $from)) {
-                $this->addFlash('error', 'Ongeldige periode.');
-                return $this->redirectToRoute('account.availability');
+        $dto = new AvailabilityDTO();
+
+        $form = $this->createForm(AvailabilityFormType::class, $dto);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $error = $service->save($profile, $dto);
+
+            if ($error === null) {
+                $this->addFlash('success', 'Beschikbaarheid opgeslagen.');
+
+                return $this->redirectToRoute(
+                    'account.availability',
+                    [],
+                    Response::HTTP_SEE_OTHER
+                );
             }
-            $entries = [];
-            foreach (self::DAYS as $i => $day) {
-                $data = $raw[$i] ?? [];
-                if (!is_array($data) || empty($data['enabled'])) {
-                    continue;
-                }
-                $start = (string) ($data['start'] ?? '');
-                $end = (string) ($data['end'] ?? '');
-                if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $start)
-                    || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $end)
-                    || $start >= $end) {
-                    $this->addFlash('error', 'Ongeldige begin- of eindtijd.');
-                    return $this->redirectToRoute('account.availability');
-                }
-                $entries[] = (new Availability())
-                    ->setProfile($profile)
-                    ->setAvailabilityType(AvailabilityType::AVAILABLE)
-                    ->setDayOfWeek($day)
-                    ->setValidFrom($from)
-                    ->setValidUntil($until)
-                    ->setStartTime(new \DateTimeImmutable($start))
-                    ->setEndTime(new \DateTimeImmutable($end));
-            }
-            if ($entries === []) {
-                $this->addFlash('error', 'Selecteer minstens één dag.');
-                return $this->redirectToRoute('account.availability');
-            }
-            foreach ($entries as $entry) {
-                $em->persist($entry);
-            }
-            $em->flush();
-            $this->addFlash('success', 'Beschikbaarheid opgeslagen.');
-            return $this->redirectToRoute('account.availability');
+
+            $form->addError(new FormError($error));
         }
 
         $records = $em->getRepository(Availability::class)->findBy(
-            ['profile' => $profile, 'deletedAt' => null], ['validFrom' => 'DESC']
+            [
+                'profile' => $profile,
+                'deletedAt' => null,
+            ],
+            [
+                'validFrom' => 'DESC',
+                'id' => 'DESC',
+            ]
         );
-        $names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+        $names = [
+            'Monday',
+            'Tuesday',
+            'Wednesday',
+            'Thursday',
+            'Friday',
+            'Saturday',
+            'Sunday',
+        ];
+
         $short = ['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'];
+
         $default = [];
+
         foreach ($names as $i => $name) {
-            $default[$i] = ['name' => $name, 'enabled' => $i < 5, 'start' => '08:00', 'end' => '17:00'];
+            $default[$i] = [
+                'name' => $name,
+                'enabled' => $i < 5,
+                'start' => '08:00',
+                'end' => '17:00',
+            ];
         }
-        // Each entity is a single weekday/time interval in the current schema.
+
         $items = [];
+
         foreach ($records as $record) {
-            $day = array_search($record->getDayOfWeek(), self::DAYS, true);
-            $items[] = (object) [
+            $day = array_search(
+                $record->getDayOfWeek(),
+                self::DAYS,
+                true
+            );
+
+            $items[] = [
                 'id' => $record->getId()->toString(),
                 'baseType' => $record->getAvailabilityType()?->value,
-                'daysSummary' => $day === false ? '' : '(' . $short[$day] . ')',
+                'daysSummary' => $day === false ? '' : $short[$day],
                 'startDate' => $record->getValidFrom(),
                 'endDate' => $record->getValidUntil(),
                 'startTime' => $record->getStartTime(),
                 'endTime' => $record->getEndTime(),
+                'createdAt' => $record->getCreatedAt(),
             ];
         }
-        return $this->render('pages/account-centre/availability.html.twig', [
-            'profile' => $profile, 'availabilities' => $items, 'defaultSchedule' => $default,
-        ]);
+
+        return $this->render(
+            'pages/account-centre/availability.html.twig',
+            [
+                'profile' => $profile,
+                'availabilities' => $items,
+                'defaultSchedule' => $default,
+                'form' => $form->createView(),
+            ]
+        );
     }
 
     #[Route('/availability/{id}/delete', name: 'availability_delete', methods: ['POST'])]
@@ -213,51 +282,39 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/experience', name: 'experience', methods: ['GET', 'POST'])]
-    public function experience(Request $request, EntityManagerInterface $em): Response
-    {
+    public function experience(
+        Request $request,
+        EntityManagerInterface $em,
+        ExperienceFormService $service,
+    ): Response {
         $profile = $this->profile($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_experience');
-            $title = trim((string) $request->request->get('job_title', ''));
-            $organisation = trim((string) $request->request->get('organisation_name', ''));
-            $from = $this->date((string) $request->request->get('start_date', ''));
-            $current = $request->request->has('is_current');
+        $dto = new ExperienceDTO();
 
-            $endDateInput = trim(
-                $request->request->getString('end_date')
-            );
+        $form = $this->createForm(ExperienceType::class, $dto);
+        $form->handleRequest($request);
 
-            $until = $current || $endDateInput === ''
-                ? null
-                : $this->date($endDateInput);
+        if ($form->isSubmitted() && $form->isValid()) {
+            $error = $service->save($profile, $dto);
 
-            if (
-                $title === ''
-                || $organisation === ''
-                || !$from
-                || (!$current && $endDateInput !== '' && !$until)
-                || ($until && $until < $from)
-            ) {
-                $this->addFlash('error', 'Controleer de verplichte velden en datums.');
-            } else {
-                $experience = (new ProfileExperience())
-                    ->setProfile($profile)
-                    ->setJobTitle($title)
-                    ->setExternalOrganisationName($organisation)
-                    ->setStartDate($from)
-                    ->setEndDate($until)
-                    ->setIsCurrent($current)
-                    ->setDescription(trim((string) $request->request->get('description', '')) ?: null);
-                $em->persist($experience);
-                $em->flush();
+            if ($error === null) {
                 $this->addFlash('success', 'Werkervaring toegevoegd.');
+
+                return $this->redirectToRoute(
+                    'account.experience',
+                    [],
+                    Response::HTTP_SEE_OTHER
+                );
             }
-            return $this->redirectToRoute('account.experience');
+
+            $form->addError(new FormError($error));
         }
+
         return $this->render('pages/account-centre/experience.html.twig', [
             'experiences' => $em->getRepository(ProfileExperience::class)->findBy(
-                ['profile' => $profile, 'deletedAt' => null], ['startDate' => 'DESC']
+                ['profile' => $profile, 'deletedAt' => null],
+                ['startDate' => 'DESC']
             ),
+            'form' => $form->createView(),
         ]);
     }
 
@@ -265,20 +322,52 @@ final class AccountsController extends AbstractController
     public function modifyExperience(
         string $id,
         Request $request,
-        EntityManagerInterface $em
+        EntityManagerInterface $em,
+        ExperienceFormService $service,
     ): Response {
+        $profile = $this->profile($em);
         $experience = $em->getRepository(ProfileExperience::class)->find($id);
 
         if (!$experience || $experience->getDeletedAt() !== null) {
             throw $this->createNotFoundException();
         }
 
-        if ($experience->getProfile()?->getId()->toString() !== $this->profile($em)->getId()->toString()) {
+        if ($experience->getProfile()?->getId()->toString() !== $profile->getId()->toString()) {
             throw $this->createAccessDeniedException();
+        }
+
+        $dto = $service->data($experience);
+        $form = $this->createForm(ExperienceType::class, $dto);
+
+        if ($experience->getOrganisation() !== null) {
+            $form->add(
+                'organisationName',
+                \Symfony\Component\Form\Extension\Core\Type\TextType::class,
+                ['disabled' => true]
+            );
+        }
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $error = $service->save($profile, $dto, $experience);
+
+            if ($error === null) {
+                $this->addFlash('success', 'Werkervaring gewijzigd.');
+
+                return $this->redirectToRoute(
+                    'account.experience',
+                    [],
+                    Response::HTTP_SEE_OTHER
+                );
+            }
+
+            $form->addError(new FormError($error));
         }
 
         return $this->render('pages/account-centre/modify-experience.html.twig', [
             'experience' => $experience,
+            'form' => $form->createView(),
         ]);
     }
 
@@ -299,68 +388,63 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/modify', name: 'modify', methods: ['GET', 'POST'])]
-    public function modify(Request $request, EntityManagerInterface $em): Response
-    {
+    public function modify(
+        Request $request,
+        EntityManagerInterface $em,
+        AccountFormService $service,
+    ): Response {
         $account = $this->account();
         $profile = $this->profile($em);
-        $settings = $this->settings($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_modify');
-            $username = trim((string) $request->request->get('username', ''));
-            $first = trim((string) $request->request->get('first_name', ''));
-            $last = trim((string) $request->request->get('last_name', ''));
-            if ($username === '' || $first === '' || $last === '') {
-                $this->addFlash('error', 'Controleer de verplichte velden.');
-            } else {
-                $existingAccount = $em->getRepository(Account::class)
-                    ->findOneBy(['username' => $username]);
+        $dto = $service->profileData($account, $profile);
 
-                if (
-                    $existingAccount !== null
-                    && $existingAccount->getId() !== $account->getId()
-                ) {
-                    $this->addFlash(
-                        'error',
-                        'Deze gebruikersnaam is al in gebruik.'
-                    );
+        $form = $this->createForm(ModifyAccountType::class, $dto);
+        $form->handleRequest($request);
 
-                    return $this->redirectToRoute('account.modify');
-                }
-
-                $account->setUsername($username);
-                $profile->setFirstName($first)
-                    ->setLastName($last)
-                    ->setDisplayName(
-                        trim($request->request->getString('display_name')) ?: null
-                    )
-                    ->setAvatarUrl(trim((string) $request->request->get('avatar_url', '')) ?: null)
-                    ->setLocation(trim((string) $request->request->get('location', '')) ?: null)
-                    ->setDescription(trim((string) $request->request->get('bio', '')) ?: null);
-                $em->flush();
+        if ($form->isSubmitted() && $form->isValid()) {
+            if ($service->updateProfile($account, $profile, $dto)) {
                 $this->addFlash('success', 'Wijzigingen opgeslagen.');
+
+                return $this->redirectToRoute('account.modify');
             }
-            return $this->redirectToRoute('account.modify');
+
+            $form->get('username')->addError(
+                new FormError('Deze gebruikersnaam is al in gebruik.')
+            );
         }
-        return $this->render('pages/account-centre/modify.html.twig', compact('account', 'profile', 'settings'));
+
+        return $this->render('pages/account-centre/modify.html.twig', [
+            'account' => $account,
+            'profile' => $profile,
+            'form' => $form->createView(),
+        ]);
     }
 
     #[Route('/notifications', name: 'notifications', methods: ['GET', 'POST'])]
-    public function notifications(Request $request, EntityManagerInterface $em): Response
-    {
+    public function notifications(
+        Request $request,
+        EntityManagerInterface $em,
+        AccountFormService $service,
+    ): Response {
         $settings = $this->settings($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_notifications');
-            $settings->setEmailNotificationsEnabled(
-                $request->request->has('notify_projects')
-            );
-            $em->flush();
+        $dto = $service->notificationData($settings);
+
+        $form = $this->createForm(NotificationSettingsType::class, $dto);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $service->updateNotifications($settings, $dto);
             $this->addFlash('success', 'Notificatievoorkeuren opgeslagen.');
+
             return $this->redirectToRoute('account.notifications');
         }
+
         return $this->render('pages/account-centre/notifications.html.twig', [
             'settings' => $settings,
+            'form' => $form->createView(),
             'notifications' => $em->getRepository(Notification::class)->findBy(
-                ['account' => $this->account(), 'deletedAt' => null], ['createdAt' => 'DESC'], 50
+                ['account' => $this->account(), 'deletedAt' => null],
+                ['createdAt' => 'DESC'],
+                50
             ),
         ]);
     }
@@ -382,14 +466,10 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/projects', name: 'projects', methods: ['GET'])]
-    public function projects(
-        EntityManagerInterface $em,
-        ProjectRepository $projectRepository,
-    ): Response
+    public function projects(EntityManagerInterface $em): Response
     {
         $profile = $this->profile($em);
         return $this->render('pages/account-centre/projects.html.twig', [
-            'projects' => $projectRepository->findByProfile($profile),
             'participants' => $em->getRepository(ProjectParticipant::class)->findBy(['profile' => $profile]),
             'applications' => $em->getRepository(ProjectApplication::class)->findBy(['profile' => $profile, 'deletedAt' => null]),
         ]);

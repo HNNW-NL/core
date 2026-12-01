@@ -9,17 +9,27 @@ use App\Module\Main\DTO\WorkPackageTaskEnrollmentStatus;
 use App\Repository\Common\StatusRepository;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectParticipantRepository;
+use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Uid\Ulid;
 
 final readonly class WorkPackageTaskEnrollmentService
 {
-    private const ASSIGNED_STATUS_SCOPE = 'package_task';
+    private const STATUS_SCOPES = ['PackageTask', 'package_task'];
+
+    private const AVAILABLE_STATUS_NAMES = [
+        'open',
+        'active',
+        'actief',
+        'available',
+        'beschikbaar',
+    ];
 
     private const ASSIGNED_STATUS_NAMES = [
         'assigned',
         'toegewezen',
         'in progress',
         'in-progress',
+        'in_progress',
         'in behandeling',
         'bezig',
     ];
@@ -28,64 +38,100 @@ final readonly class WorkPackageTaskEnrollmentService
         private PackageTaskRepository $packageTaskRepository,
         private ProjectParticipantRepository $projectParticipantRepository,
         private StatusRepository $statusRepository,
+        private EntityManagerInterface $entityManager,
     ) {
     }
 
     public function enroll(
         Project $project,
         Ulid|string $taskId,
-        Ulid|string $workPackageId,
         Profile $profile,
-    ): WorkPackageTaskEnrollmentResult
-    {
-        if (!$this->projectParticipantRepository->isActiveParticipant($project, $profile)) {
-            return new WorkPackageTaskEnrollmentResult(
-                WorkPackageTaskEnrollmentStatus::NotParticipant,
-                'Alleen projectdeelnemers kunnen zich inschrijven op taken binnen dit project.',
-            );
-        }
+    ): WorkPackageTaskEnrollmentResult {
+        return $this->entityManager->wrapInTransaction(
+            function () use ($project, $taskId, $profile): WorkPackageTaskEnrollmentResult {
+                if (
+                    $project->getDeletedAt() !== null
+                    || $profile->getDeletedAt() !== null
+                    || !$this->projectParticipantRepository->isActiveParticipant($project, $profile)
+                ) {
+                    return new WorkPackageTaskEnrollmentResult(
+                        WorkPackageTaskEnrollmentStatus::NotParticipant,
+                        'Alleen actieve projectdeelnemers kunnen zich inschrijven op taken.',
+                    );
+                }
 
-        $packageTask = $this->packageTaskRepository->findOneForProject($taskId, $project, $workPackageId);
+                $packageTask = $this->packageTaskRepository->findOneForProject(
+                    $taskId,
+                    $project,
+                    null,
+                    true,
+                );
 
-        if ($packageTask === null) {
-            return new WorkPackageTaskEnrollmentResult(
-                WorkPackageTaskEnrollmentStatus::TaskNotFound,
-                'De taak is niet gevonden binnen dit project.',
-            );
-        }
+                if ($packageTask === null) {
+                    return new WorkPackageTaskEnrollmentResult(
+                        WorkPackageTaskEnrollmentStatus::TaskNotFound,
+                        'De taak is niet gevonden binnen dit project.',
+                    );
+                }
 
-        if ($this->packageTaskRepository->isAssignedToProfile($packageTask, $profile)) {
-            return new WorkPackageTaskEnrollmentResult(
-                WorkPackageTaskEnrollmentStatus::AlreadyAssignedToCurrentProfile,
-                'Je bent al ingeschreven op deze taak.',
-                $packageTask,
-            );
-        }
+                if ($this->packageTaskRepository->isAssignedToProfile($packageTask, $profile)) {
+                    return new WorkPackageTaskEnrollmentResult(
+                        WorkPackageTaskEnrollmentStatus::AlreadyAssignedToCurrentProfile,
+                        'Je bent al ingeschreven op deze taak.',
+                        $packageTask,
+                    );
+                }
 
-        if ($packageTask->getAssignedProfile() !== null) {
-            return new WorkPackageTaskEnrollmentResult(
-                WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile,
-                'Deze taak is al toegewezen aan een andere deelnemer.',
-                $packageTask,
-            );
-        }
-        $packageTask->setAssignedProfile($profile);
+                if ($packageTask->getAssignedProfile() !== null) {
+                    return new WorkPackageTaskEnrollmentResult(
+                        WorkPackageTaskEnrollmentStatus::AlreadyAssignedToOtherProfile,
+                        'Deze taak is al toegewezen aan een andere deelnemer.',
+                        $packageTask,
+                    );
+                }
 
-        $assignedStatus = $this->statusRepository->findFirstByScopeAndNames(
-            self::ASSIGNED_STATUS_SCOPE,
-            self::ASSIGNED_STATUS_NAMES,
-        );
+                $status = $packageTask->getStatus();
 
-        if ($assignedStatus !== null) {
-            $packageTask->setStatus($assignedStatus);
-        }
+                if (
+                    $status === null
+                    || !in_array($status->getScope(), self::STATUS_SCOPES, true)
+                    || !in_array(
+                        strtolower(trim($status->getName())),
+                        self::AVAILABLE_STATUS_NAMES,
+                        true,
+                    )
+                ) {
+                    return new WorkPackageTaskEnrollmentResult(
+                        WorkPackageTaskEnrollmentStatus::TaskUnavailable,
+                        'Deze taak is niet beschikbaar voor inschrijving.',
+                        $packageTask,
+                    );
+                }
 
-        $this->packageTaskRepository->save($packageTask);
+                $assignedStatus = $this->statusRepository->findFirstByScopeAndNames(
+                    $status->getScope(),
+                    self::ASSIGNED_STATUS_NAMES,
+                );
 
-        return new WorkPackageTaskEnrollmentResult(
-            WorkPackageTaskEnrollmentStatus::Success,
-            'Je bent succesvol ingeschreven op deze taak.',
-            $packageTask,
+                if ($assignedStatus === null) {
+                    return new WorkPackageTaskEnrollmentResult(
+                        WorkPackageTaskEnrollmentStatus::StatusUnavailable,
+                        'Inschrijven is momenteel niet mogelijk.',
+                        $packageTask,
+                    );
+                }
+
+                $packageTask->setAssignedProfile($profile);
+                $packageTask->setStatus($assignedStatus);
+
+                $this->packageTaskRepository->save($packageTask, false);
+
+                return new WorkPackageTaskEnrollmentResult(
+                    WorkPackageTaskEnrollmentStatus::Success,
+                    'Je bent succesvol ingeschreven op deze taak.',
+                    $packageTask,
+                );
+            }
         );
     }
 }

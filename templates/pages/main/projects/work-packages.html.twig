@@ -10,7 +10,7 @@
 {% block javascript %}{% endblock %}
 
 {% block body %}
-    {% set workPackageOverviews = hnnw_work_package_overviews(slug) %}
+    {% include "core/main/_project_navigation.html.twig" %}
     {% set currentProfile = hnnw_current_profile() %}
 
     <section class="project-work-packages">
@@ -36,12 +36,11 @@
             <div class="work-package-list">
                 {% for overview in workPackageOverviews %}
                     {% set workPackage = overview.workPackage %}
-                    {% set packageTasks = overview.packageTasks %}
+                    {% set packageTasks = overview.packageTasks|filter(task => task.deletedAt is null) %}
 
                     <article class="work-package-card" id="work-package-{{ workPackage.id.toBase32() }}">
                         <header class="work-package-card__header">
                             <h3>{{ workPackage.title }}</h3>
-                            <p>{{ overview.completedTaskCount }}/{{ packageTasks|length }} taken afgerond</p>
 
                             {% if workPackage.dueDate %}
                                 <p>Deadline: {{ workPackage.dueDate|date('d-m-Y') }}</p>
@@ -58,16 +57,8 @@
                             <p class="work-package-status">Status: {{ workPackage.status.name }}</p>
                         {% endif %}
 
-                        {% set totalTasks = packageTasks|length %}
-                        {% set completedTasks = 0 %}
-                        {% for task in packageTasks %}
-                            {% if task.status and task.status.name|lower in ['completed', 'afgerond', 'done'] %}
-                                {% set completedTasks = completedTasks + 1 %}
-                            {% endif %}
-                        {% endfor %}
-
                         <p class="work-package-progress">
-                            Voortgang taken: <strong>{{ completedTasks }} / {{ totalTasks }}</strong> afgerond
+                            Voortgang taken: <strong>{{ overview.completedTaskCount }} / {{ packageTasks|length }}</strong> afgerond
                         </p>
 
                         {% if packageTasks is empty %}
@@ -102,7 +93,7 @@
                                                     <span>Deze taak is al toegewezen.</span>
                                                 {% endif %}
                                             {% elseif currentProfile %}
-                                                <form method="post" action="{{ path('main.projects.tasks.enroll', { slug: slug, workPackageId: workPackage.id.toBase32(), taskId: packageTask.id.toBase32() }) }}">
+                                                <form method="post" action="{{ path('main.projects.workPackages.enrollTask', { slug: slug, taskId: packageTask.id.toBase32() }) }}">
                                                     <input type="hidden" name="_token" value="{{ csrf_token('enroll-package-task-' ~ packageTask.id.toBase32()) }}">
                                                     <button type="submit">Inschrijven</button>
                                                 </form>
