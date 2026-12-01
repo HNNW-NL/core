@@ -3,31 +3,34 @@
 namespace App\Security;
 
 use App\Entity\Account\Account;
-use Doctrine\Persistence\ManagerRegistry;
+use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Security\Core\Exception\UnsupportedUserException;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
+use Symfony\Component\Security\Core\User\PasswordUpgraderInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
+use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 
-final readonly class AccountUserProvider implements UserProviderInterface
+/**
+ * Laadt een Account voor Symfony Security. Ondersteunt inloggen op zowel
+ * username als e-mailadres, net zoals de oude handmatige login-logica deed.
+ */
+final class AccountUserProvider implements UserProviderInterface, PasswordUpgraderInterface
 {
     public function __construct(
-        private ManagerRegistry $doctrine,
+        private readonly EntityManagerInterface $entityManager,
     ) {
     }
 
     public function loadUserByIdentifier(string $identifier): UserInterface
     {
-        $repository = $this->doctrine->getRepository(Account::class);
-        $account = filter_var($identifier, FILTER_VALIDATE_EMAIL)
-            ? $repository->findOneBy(['email' => $identifier])
-            : $repository->findOneBy(['username' => $identifier]);
+        $repository = $this->entityManager->getRepository(Account::class);
 
-        if (!$account instanceof Account) {
-            $exception = new UserNotFoundException('Account not found.');
-            $exception->setUserIdentifier($identifier);
+        $account = $repository->findOneBy(['username' => $identifier])
+            ?? $repository->findOneBy(['email' => $identifier]);
 
-            throw $exception;
+        if (!$account instanceof Account || $account->getDeletedAt() !== null) {
+            throw new UserNotFoundException(sprintf('Geen account gevonden voor "%s".', $identifier));
         }
 
         return $account;
@@ -39,11 +42,28 @@ final readonly class AccountUserProvider implements UserProviderInterface
             throw new UnsupportedUserException(sprintf('Instances of "%s" are not supported.', $user::class));
         }
 
-        return $this->loadUserByIdentifier($user->getUserIdentifier());
+        $refreshed = $this->entityManager->getRepository(Account::class)->find($user->getId());
+
+        if (!$refreshed instanceof Account || $refreshed->getDeletedAt() !== null) {
+            throw new UserNotFoundException('Account bestaat niet meer.');
+        }
+
+        return $refreshed;
     }
 
     public function supportsClass(string $class): bool
     {
-        return is_a($class, Account::class, true);
+        return Account::class === $class || is_subclass_of($class, Account::class);
+    }
+
+        public function upgradePassword(PasswordAuthenticatedUserInterface $user, string $newHashedPassword): void
+    {
+        if (!$user instanceof Account) {
+            return;
+        }
+
+        $user->setPasswordHash($newHashedPassword);
+        $this->entityManager->persist($user);
+        $this->entityManager->flush();
     }
 }

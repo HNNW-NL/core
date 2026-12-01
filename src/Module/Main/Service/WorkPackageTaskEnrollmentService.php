@@ -9,7 +9,7 @@ use App\Module\Main\DTO\WorkPackageTaskEnrollmentStatus;
 use App\Repository\Common\StatusRepository;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectParticipantRepository;
-use Symfony\Component\Uid\Uuid;
+use Symfony\Component\Uid\Ulid;
 
 final readonly class WorkPackageTaskEnrollmentService
 {
@@ -33,8 +33,8 @@ final readonly class WorkPackageTaskEnrollmentService
 
     public function enroll(
         Project $project,
-        Uuid|string $taskId,
-        Uuid|string $workPackageId,
+        Ulid|string $taskId,
+        Ulid|string $workPackageId,
         Profile $profile,
     ): WorkPackageTaskEnrollmentResult
     {
