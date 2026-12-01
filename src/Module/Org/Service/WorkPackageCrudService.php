@@ -19,6 +19,81 @@ final class WorkPackageCrudService
         private readonly AuthorizationCheckerInterface $authorizationChecker,
     ) {}
 
+    public function createTask(
+        Project $project,
+        \App\Entity\Project\WorkPackage $package,
+        \App\Module\Org\DTO\PackageTaskFormDTO $dto,
+    ): \App\Entity\Project\PackageTask {
+        if (
+            $project->getDeletedAt() !== null
+            || $package->getDeletedAt() !== null
+            || $package->getProject() !== $project
+            || $dto->workPackageId !== (string) $package->getId()
+            || !$this->authorizationChecker->isGranted('PROJECT_EDIT', $project)
+            || !$this->authorizationChecker->isGranted('WORK_PACKAGE_EDIT', $package)
+            || !$this->authorizationChecker->isGranted(
+                Permission::ORG_MANAGE_PROJECTS->name,
+                $project->getOwnerOrganisation()
+            )
+        ) {
+            throw new AccessDeniedException();
+        }
+
+        $title = trim($dto->taskTitle ?? '');
+        $slug = trim($dto->taskSlug ?? '');
+
+        if (
+            $title === ''
+            || mb_strlen($title) > 255
+            || mb_strlen($slug) > 255
+            || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)
+            || !in_array($dto->taskPriority, ['high', 'medium', 'low'], true)
+        ) {
+            throw new \InvalidArgumentException('Ongeldige taakgegevens.');
+        }
+
+        if ($this->em->getRepository(\App\Entity\Project\PackageTask::class)->findOneBy([
+            'workPackage' => $package,
+            'slug' => $slug,
+        ]) !== null) {
+            throw new \InvalidArgumentException('Deze taakslug is al in gebruik.');
+        }
+
+        $repository = $this->em->getRepository(Status::class);
+
+        $status = $repository->findOneBy([
+            'scope' => 'PackageTask',
+            'name' => 'Open',
+        ]) ?? $repository->findOneBy([
+            'scope' => 'PackageTask',
+            'name' => 'open',
+        ]) ?? $repository->findOneBy([
+            'scope' => 'package_task',
+            'name' => 'Open',
+        ]) ?? $repository->findOneBy([
+            'scope' => 'package_task',
+            'name' => 'open',
+        ]);
+
+        if ($status === null) {
+            throw new \InvalidArgumentException('De initiële taakstatus ontbreekt.');
+        }
+
+        $task = new \App\Entity\Project\PackageTask();
+        $task->setWorkPackage($package)
+            ->setStatus($status)
+            ->setTitle($title)
+            ->setSlug($slug)
+            ->setDescription($dto->taskDescription)
+            ->setDueDate($dto->taskDueDate)
+            ->setPriority($dto->taskPriority);
+
+        $this->em->persist($task);
+        $this->em->flush();
+
+        return $task;
+    }
+
     public function create(Project $project, WorkPackageFormDTO $dto): WorkPackage
     {
         if (

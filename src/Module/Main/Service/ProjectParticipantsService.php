@@ -30,6 +30,24 @@ final class ProjectParticipantsService
             $participants[] = $participant;
         }
 
-        return new ProjectParticipantsOverview($project, $participants);
+        usort($participants, static function ($a, $b): int {
+            $nameA = mb_strtolower($a->getProfile()->getDisplayName() ?? '');
+            $nameB = mb_strtolower($b->getProfile()->getDisplayName() ?? '');
+
+            return strcmp($nameA, $nameB)
+                ?: strcmp((string) $a->getId(), (string) $b->getId());
+        });
+
+        $uniqueParticipants = [];
+
+        foreach ($participants as $participant) {
+            $profileId = (string) $participant->getProfile()->getId();
+            $uniqueParticipants[$profileId] ??= $participant;
+        }
+
+        return new ProjectParticipantsOverview(
+            $project,
+            array_values($uniqueParticipants)
+        );
     }
 }

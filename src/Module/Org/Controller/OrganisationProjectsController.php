@@ -251,6 +251,8 @@ final class OrganisationProjectsController extends AbstractController
         ProjectRepository $projectRepository,
         WorkPackageCrudService $service,
         GetOrgProjectWorkPackagesHandler $overviewHandler,
+        \App\Repository\Project\WorkPackageRepository $workPackageRepository,
+        \Symfony\Component\Form\FormFactoryInterface $formFactory,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
 
@@ -276,12 +278,49 @@ final class OrganisationProjectsController extends AbstractController
             }
         }
 
+        $taskForms = [];
+
+        foreach ($workPackageRepository->findActiveByProject($project) as $package) {
+            $packageId = (string) $package->getId();
+
+            $taskDto = new \App\Module\Org\DTO\PackageTaskFormDTO($packageId);
+
+            $taskForm = $formFactory->createNamed(
+                'package_task_' . $packageId,
+                \App\Form\Org\PackageTaskType::class,
+                $taskDto,
+                [
+                    'csrf_token_id' => 'create_package_task_' . $packageId,
+                ]
+            );
+
+            $taskForm->handleRequest($request);
+
+            if ($taskForm->isSubmitted() && $taskForm->isValid()) {
+                try {
+                    $service->createTask($project, $package, $taskDto);
+                    $this->addFlash('success', 'Taak aangemaakt.');
+
+                    return $this->redirectToRoute(
+                        'org.modifyProject.workPackages',
+                        ['id' => $id],
+                        Response::HTTP_SEE_OTHER
+                    );
+                } catch (\InvalidArgumentException $exception) {
+                    $taskForm->addError(new FormError($exception->getMessage()));
+                }
+            }
+
+            $taskForms[$packageId] = $taskForm->createView();
+        }
+
         return $this->render('pages/org/projects/modify-work-packages.html.twig', [
             ...$overviewHandler->handle($id),
             'id' => $id,
             'project' => $project,
             'projectTitle' => $project->getTitle(),
             'form' => $form->createView(),
+            'taskForms' => $taskForms,
         ]);
     }
 

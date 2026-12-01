@@ -161,34 +161,34 @@
                                         <div class="work-package-task-create-box">
                                             <h4>Nieuwe taak toevoegen</h4>
 
-                                            <form method="post" action="{{ path('org.modifyProject.workPackages', { id: id }) }}" class="work-package-create-form">
-                                                <input type="hidden" name="_action" value="create_package_task">
-                                                <input type="hidden" name="workPackageId" value="{{ workPackage.id }}">
+                                            {% set taskForm = taskForms[workPackage.id] %}
+                                            {{ form_start(taskForm, {
+                                                attr: {class: 'work-package-create-form'}
+                                            }) }}
+
+                                                {{ form_errors(taskForm) }}
 
                                                 <div class="work-package-form-field">
-                                                    <label for="taskTitle-{{ workPackage.id }}">Taak titel</label>
-                                                    <input id="taskTitle-{{ workPackage.id }}" name="taskTitle" type="text" placeholder="Bijvoorbeeld: Bronnen controleren" required>
+                                                    {{ form_row(taskForm.taskTitle, {label: 'Taak titel'}) }}
                                                 </div>
 
                                                 <div class="work-package-form-field">
-                                                    <label for="taskSlug-{{ workPackage.id }}">Taak slug</label>
-                                                    <input id="taskSlug-{{ workPackage.id }}" name="taskSlug" type="text" placeholder="bronnen-controleren" required>
+                                                    {{ form_row(taskForm.taskSlug, {label: 'Taak slug'}) }}
                                                 </div>
 
                                                 <div class="work-package-form-field">
-                                                    <label for="taskDescription-{{ workPackage.id }}">Omschrijving</label>
-                                                    <textarea id="taskDescription-{{ workPackage.id }}" name="taskDescription" placeholder="Beschrijf kort wat deze taak is."></textarea>
+                                                    {{ form_row(taskForm.taskDescription, {label: 'Omschrijving'}) }}
                                                 </div>
 
                                                 <div class="work-package-form-field">
-                                                    <label for="taskDueDate-{{ workPackage.id }}">Deadline</label>
-                                                    <input id="taskDueDate-{{ workPackage.id }}" name="taskDueDate" type="date">
+                                                    {{ form_row(taskForm.taskDueDate, {label: 'Deadline'}) }}
                                                 </div>
 
-                                                <input type="hidden" name="taskPriority" value="low">
+                                                <button class="work-packages-primary-button" type="submit">
+                                                    Taak opslaan
+                                                </button>
 
-                                                <button class="work-packages-primary-button" type="submit">Taak opslaan</button>
-                                            </form>
+                                            {{ form_end(taskForm) }}
                                         </div>
 
                                         <div class="work-package-card-actions">
