@@ -11,6 +11,29 @@
 
 {# JavaScript #}
 {% block javascripts %}
+    {{ parent() }}
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const filterButtons = document.querySelectorAll('.project-filter-btn');
+            const projectCards = document.querySelectorAll('.account-project-card');
+
+            filterButtons.forEach((button) => {
+                button.addEventListener('click', () => {
+                    const filter = button.dataset.filter;
+
+                    filterButtons.forEach((item) => {
+                        item.classList.toggle('is-active', item === button);
+                    });
+
+                    projectCards.forEach((card) => {
+                        const group = card.dataset.filterGroup;
+                        card.hidden = filter !== 'all' && group !== filter;
+                    });
+                });
+            });
+        });
+    </script>
 {% endblock %}
 
 {# Page content #}
@@ -20,6 +43,76 @@
             Terug naar dashboard
         </a>
 
-        {{ component('Org:ProjectsView') }}
+        <div class="projects-header">
+            <h1>Mijn projecten</h1>
+
+            <div class="project-filters" role="group" aria-label="Projectfilters">
+                <button type="button" class="project-filter-btn is-active" data-filter="all">
+                    Alles
+                </button>
+
+                <button type="button" class="project-filter-btn" data-filter="active">
+                    Actief
+                </button>
+
+                <button type="button" class="project-filter-btn" data-filter="archived">
+                    Afgerond / Gearchiveerd
+                </button>
+            </div>
+        </div>
+
+        {% set seenProjectIds = [] %}
+
+        <div class="projects-list">
+            {% for participant in participants|default([]) %}
+                {% set project = participant.project %}
+
+                {% if project %}
+                    {% set projectId = project.id ~ '' %}
+
+                    {% if projectId not in seenProjectIds %}
+                        {% set seenProjectIds = seenProjectIds|merge([projectId]) %}
+
+                        {% set projectStatus = project.status ? project.status.name : 'Onbekend' %}
+                        {% set statusKey = projectStatus|lower %}
+
+                        {% set isArchived =
+                            'afgerond' in statusKey
+                            or 'gearchiveerd' in statusKey
+                            or 'completed' in statusKey
+                            or 'archived' in statusKey
+                        %}
+
+                        <article
+                            class="project-card account-project-card"
+                            data-filter-group="{{ isArchived ? 'archived' : 'active' }}"
+                        >
+                            <h2 class="project-title">
+                                {{ project.title|default('Naamloos project') }}
+                            </h2>
+
+                            <p class="project-organisation">
+                                <strong>Organisatie:</strong>
+                                {{ project.ownerOrganisation ? project.ownerOrganisation.name : 'Onbekend' }}
+                            </p>
+
+                            <p class="project-role">
+                                <strong>Eigen rol:</strong>
+                                {{ participant.role ? participant.role.name : 'Onbekend' }}
+                            </p>
+
+                            <p class="project-status">
+                                <strong>Projectstatus:</strong>
+                                {{ projectStatus }}
+                            </p>
+                        </article>
+                    {% endif %}
+                {% endif %}
+            {% else %}
+                <p class="projects-empty">
+                    Je hebt nog geen projecten.
+                </p>
+            {% endfor %}
+        </div>
     </div>
 {% endblock %}
