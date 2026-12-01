@@ -19,7 +19,7 @@ security:
                 - App\Security\AccountAuthenticator
             logout:
                 path: auth.logout
-                target: auth.login
+                target: main.home
                 enable_csrf: true
                 invalidate_session: true
 

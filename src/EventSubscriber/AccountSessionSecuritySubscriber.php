@@ -10,6 +10,7 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Exception\LogoutException;
+use Symfony\Component\Security\Http\Event\LogoutEvent;
 
 final class AccountSessionSecuritySubscriber implements EventSubscriberInterface
 {
@@ -26,6 +27,8 @@ final class AccountSessionSecuritySubscriber implements EventSubscriberInterface
                 ['protectPrivateResponse', -1024],
             ],
             KernelEvents::EXCEPTION => ['handleInvalidLogout', 8],
+            // Symfony invalidates the session at priority 0; add the notice to the new session.
+            LogoutEvent::class => ['confirmLogout', -64],
         ];
     }
 
@@ -69,5 +72,14 @@ final class AccountSessionSecuritySubscriber implements EventSubscriberInterface
         // Symfony has rejected the token before dispatching logout; keep the session intact.
         $request->getSession()->getFlashBag()->set('error', ['Uitloggen is niet gelukt. Het formulier is verlopen. Probeer het opnieuw.']);
         $event->setResponse(new RedirectResponse($this->router->generate('account.signoff'), Response::HTTP_SEE_OTHER));
+    }
+
+    public function confirmLogout(LogoutEvent $event): void
+    {
+        if ($event->getRequest()->attributes->get('_route') !== 'auth.logout' || $event->getToken() === null) {
+            return;
+        }
+
+        $event->getRequest()->getSession()->getFlashBag()->add('logout_success', 'Je bent uitgelogd.');
     }
 }
