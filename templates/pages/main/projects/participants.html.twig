@@ -23,7 +23,17 @@
 
         {% for participant in overview.participants %}
             <article class="project-participant">
-                <h3>{{ participant.profile.displayName ?: 'Deelnemer' }}</h3>
+                <h3>
+                    {% if is_granted('PROFILE_VIEW', participant.profile) %}
+                        <a href="{{ path('main.profile', {
+                            slug: participant.profile.account.username
+                        }) }}">
+                            {{ participant.profile.displayName ?: 'Deelnemer' }}
+                        </a>
+                    {% else %}
+                        {{ participant.profile.displayName ?: 'Deelnemer' }}
+                    {% endif %}
+                </h3>
                 <p>{{ participant.role.name|default('Deelnemer') }}</p>
 
                 {% if project.ownerAccount and project.ownerAccount.profile == participant.profile %}

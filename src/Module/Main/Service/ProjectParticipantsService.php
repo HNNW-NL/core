@@ -5,10 +5,27 @@ namespace App\Module\Main\Service;
 use App\Entity\Project\Project;
 use App\Module\Main\DTO\ProjectParticipantsOverview;
 
+use App\Security\Voter\ProjectVoter;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+
 final class ProjectParticipantsService
 {
+    public function __construct(
+        private readonly AuthorizationCheckerInterface $authorizationChecker,
+    ) {}
+
     public function overview(Project $project): ProjectParticipantsOverview
     {
+        if (
+            $project->getDeletedAt() !== null
+            || !$this->authorizationChecker->isGranted(ProjectVoter::VIEW, $project)
+        ) {
+            throw new AccessDeniedException(
+                'Je hebt geen toegang tot de deelnemers van dit project.'
+            );
+        }
+
         $participants = [];
 
         foreach ($project->getParticipants() as $participant) {
