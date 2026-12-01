@@ -19,8 +19,9 @@ use App\Entity\Project\ProjectParticipant;
 use App\Enum\AvailabilityType;
 use App\Enum\DayOfWeek;
 use App\Enum\SkillProficiencyLevel;
+use App\Module\AccountCentre\Service\ApplicationWithdrawalService;
+use App\Module\AccountCentre\Service\WithdrawResult;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\DBAL\LockMode;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -92,7 +93,7 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/applications', name: 'applications', methods: ['GET'])]
-    public function applications(EntityManagerInterface $em): Response
+    public function applications(EntityManagerInterface $em, ApplicationWithdrawalService $withdrawals): Response
     {
         $profile = $this->profile($em);
 
@@ -101,9 +102,18 @@ final class AccountsController extends AbstractController
             ['lastModified' => 'DESC', 'id' => 'DESC']
         );
 
+        // AC02-C: de knop tonen we alleen bij aanvragen die nog echt openstaan.
+        $withdrawableIds = [];
+        foreach ($applications as $application) {
+            if ($withdrawals->canWithdraw($application)) {
+                $withdrawableIds[] = (string) $application->getId();
+            }
+        }
+
         return $this->render('pages/account-centre/applications.html.twig', [
             'profile' => $profile,
             'applications' => $applications,
+            'withdrawableIds' => $withdrawableIds,
         ]);
     }
 
@@ -111,54 +121,30 @@ final class AccountsController extends AbstractController
     public function applicationsCancel(
         string $id,
         Request $request,
-        EntityManagerInterface $em
+        EntityManagerInterface $em,
+        ApplicationWithdrawalService $withdrawals,
     ): Response {
         $profile = $this->profile($em);
 
-        $application = $em->getRepository(ProjectApplication::class)->find($id);
-
-        if (!$application || $application->getDeletedAt() !== null) {
-            throw $this->createNotFoundException('Aanmelding niet gevonden.');
-        }
-
-        if ($application->getProfile()?->getId()->toString() !== $profile->getId()->toString()) {
-            throw $this->createAccessDeniedException();
-        }
-
+        // Eerst CSRF: zonder geldig token wordt er niets opgezocht of gewijzigd.
         $this->csrf($request, 'cancel_application' . $id);
 
-        $cancelled = $em->wrapInTransaction(
-            function () use ($em, $application, $profile): bool {
-                $project = $application->getProject();
+        // AC02-C: herhaald intrekken heeft geen extra effect en een gelijktijdig
+        // geaccepteerde aanvraag wordt niet alsnog ingetrokken (zie service).
+        $result = $withdrawals->withdraw($id, $profile);
 
-                $em->lock($project, LockMode::PESSIMISTIC_WRITE);
-                $em->refresh($application, LockMode::PESSIMISTIC_WRITE);
-
-                if (
-                    $application->getDeletedAt() !== null
-                    || $application->getProfile()?->getId()->toString() !== $profile->getId()->toString()
-                    || $application->getParticipant() !== null
-                    || $application->getStatus()?->getName() !== 'send'
-                ) {
-                    return false;
-                }
-
-                $application->softDelete();
-
-                return true;
-            }
-        );
-
-        if ($cancelled) {
-            $this->addFlash('success', 'Aanmelding ingetrokken.');
-        } else {
-            $this->addFlash(
+        match ($result) {
+            WithdrawResult::NOT_FOUND => throw $this->createNotFoundException('Aanmelding niet gevonden.'),
+            WithdrawResult::FORBIDDEN => throw $this->createAccessDeniedException(),
+            WithdrawResult::WITHDRAWN => $this->addFlash('success', 'Aanmelding ingetrokken.'),
+            WithdrawResult::ALREADY_WITHDRAWN => $this->addFlash('info', 'Deze aanmelding was al ingetrokken.'),
+            WithdrawResult::ALREADY_PROCESSED => $this->addFlash(
                 'error',
-                'Alleen openstaande aanmeldingen kunnen worden ingetrokken.'
-            );
-        }
+                'Deze aanmelding is inmiddels al behandeld en kan niet meer worden ingetrokken.'
+            ),
+        };
 
-        return $this->redirectToRoute('account.applications');
+        return $this->redirectToRoute('account.applications', [], Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/availability', name: 'availability', methods: ['GET', 'POST'])]
