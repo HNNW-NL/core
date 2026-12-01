@@ -37,6 +37,7 @@ final class ModifyProjectType extends AbstractType
                 'constraints' => [new NotBlank(message: 'Vul een omschrijving in.')],
             ])
             ->add('visibility', ChoiceType::class, [
+                'constraints' => [new NotBlank()],
                 'choices' => [
                     'Public' => 'public',
                     'Private' => 'private',
@@ -57,6 +58,7 @@ final class ModifyProjectType extends AbstractType
                 'required' => false,
             ])
             ->add('status', ChoiceType::class, [
+                'constraints' => [new NotBlank()],
                 'choices' => $options['status_choices'],
                 'required' => false,
             ]);

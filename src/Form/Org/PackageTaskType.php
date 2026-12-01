@@ -12,6 +12,7 @@ use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\Length;
 
 // formulier om een taak aan een werkpakket toe te voegen
 // op de pagina staat er een per werkpakket, dus de controller maakt er meerdere
@@ -24,10 +25,10 @@ final class PackageTaskType extends AbstractType
                 'constraints' => [new NotBlank()],
             ])
             ->add('taskTitle', TextType::class, [
-                'constraints' => [new NotBlank(message: 'Vul een taaktitel in.')],
+                'constraints' => [new NotBlank(message: 'Vul een taaktitel in.'), new Length(max: 255)],
             ])
             ->add('taskSlug', TextType::class, [
-                'constraints' => [new NotBlank(message: 'Vul een slug in.')],
+                'constraints' => [new NotBlank(message: 'Vul een slug in.'), new Length(max: 255)],
             ])
             ->add('taskDescription', TextareaType::class, [
                 'required' => false,

@@ -185,7 +185,7 @@
                                                     <input id="taskDueDate-{{ workPackage.id }}" name="taskDueDate" type="date">
                                                 </div>
 
-                                                <input type="hidden" name="taskPriority" value="normal">
+                                                <input type="hidden" name="taskPriority" value="low">
 
                                                 <button class="work-packages-primary-button" type="submit">Taak opslaan</button>
                                             </form>
@@ -226,31 +226,21 @@
                                 <aside class="work-package-create-panel">
                                     <h3>Nieuw werkpakket</h3>
 
-                                    <form method="post" action="{{ path('org.modifyProject.workPackages', { id: id }) }}" class="work-package-create-form">
-                                        <input type="hidden" name="_action" value="create_work_package">
-
-                                        <div class="work-package-form-field">
-                                            <label for="title">Titel</label>
-                                            <input id="title" name="title" type="text" placeholder="Bijvoorbeeld: Inventarisatie databronnen" required>
-                                        </div>
-
-                                        <div class="work-package-form-field">
-                                            <label for="slug">Slug</label>
-                                            <input id="slug" name="slug" type="text" placeholder="inventarisatie-databronnen" required>
-                                        </div>
-
-                                        <div class="work-package-form-field">
-                                            <label for="description">Omschrijving</label>
-                                            <textarea id="description" name="description" placeholder="Beschrijf kort wat er binnen dit werkpakket moet gebeuren."></textarea>
-                                        </div>
-
-                                        <div class="work-package-form-field">
-                                            <label for="dueDate">Deadline</label>
-                                            <input id="dueDate" name="dueDate" type="date">
-                                        </div>
-
-                                        <button class="work-packages-primary-button" type="submit">Werkpakket opslaan</button>
-                                    </form>
+                                    {{ form_start(form, {
+                                        attr: {class: 'work-package-create-form'}
+                                    }) }}
+                                        {{ form_errors(form) }}
+                                        {% for field in [form.title, form.slug, form.description, form.dueDate] %}
+                                            <div class="work-package-form-field">
+                                                {{ form_label(field) }}
+                                                {{ form_widget(field) }}
+                                                {{ form_errors(field) }}
+                                            </div>
+                                        {% endfor %}
+                                        <button class="work-packages-primary-button" type="submit">
+                                            Werkpakket opslaan
+                                        </button>
+                                    {{ form_end(form) }}
                                 </aside>
                             </div>
                         </div>

@@ -10,6 +10,7 @@ use App\Entity\Account\Profile;
 use App\Module\AccountCentre\DTO\ModifyAccountDTO;
 use App\Module\AccountCentre\DTO\NotificationSettingsDTO;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 final class AccountFormService
 {
@@ -57,11 +58,15 @@ final class AccountFormService
             ->setFirstName(trim($dto->firstName ?? ''))
             ->setLastName(trim($dto->lastName ?? ''))
             ->setDisplayName(trim($dto->displayName ?? '') ?: null)
-            ->setAvatarUrl(trim($dto->avatarUrl ?? '') ?: null)
+            ->setAvatarUrl(trim($dto->avatarUrl ?? ''))
             ->setLocation(trim($dto->location ?? '') ?: null)
             ->setDescription(trim($dto->description ?? '') ?: null);
 
-        $this->em->flush();
+        try {
+            $this->em->flush();
+        } catch (UniqueConstraintViolationException) {
+            return false;
+        }
 
         return true;
     }

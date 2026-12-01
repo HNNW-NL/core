@@ -11,7 +11,7 @@ class PackageTaskFormDTO
     public ?string $taskSlug = null;
     public ?string $taskDescription = null;
     public ?\DateTimeImmutable $taskDueDate = null;
-    public ?string $taskPriority = 'medium';
+    public ?string $taskPriority = 'low';
 
     public function __construct(?string $workPackageId = null)
     {

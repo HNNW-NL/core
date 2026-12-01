@@ -24,6 +24,20 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Ulid;
 use App\Security\Permission;
 
+
+use App\Form\Org\ModifyProjectType;
+
+
+use App\Module\Org\Service\ModifyProjectService;
+
+use App\Form\Org\WorkPackageType;
+
+use App\Module\Org\DTO\WorkPackageFormDTO;
+
+use App\Module\Org\Service\WorkPackageCrudService;
+
+use App\Module\Org\Handler\GetOrgProjectWorkPackagesHandler;
+
 #[Route('/org', name: 'org.')]
 final class OrganisationProjectsController extends AbstractController
 {
@@ -87,18 +101,47 @@ final class OrganisationProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/projects/modify/{id}', name: 'modifyProject', methods: ['GET'])]
+    #[Route('/projects/modify/{id}', name: 'modifyProject', methods: ['GET', 'POST'])]
     public function modifyProject(
         string $id,
+        Request $request,
         ProjectRepository $projectRepository,
+        ModifyProjectService $service,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
+
+        $form = $this->createForm(
+            ModifyProjectType::class,
+            $service->formData($project),
+            [
+                'status_choices' => $service->formStatusChoices($project),
+                'csrf_token_id' => 'org_modify_project_' . $id,
+            ]
+        );
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            try {
+                $service->saveForm($project, $form->getData());
+
+                return $this->redirectToRoute('org.modifyProject', [
+                    'id' => $id,
+                    'status' => 'success',
+                    'message' => 'Project updated successfully.',
+                ]);
+            } catch (\InvalidArgumentException | \RuntimeException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
+            }
+        }
 
         return $this->render('pages/org/projects/modify.html.twig', [
             'id' => $id,
             'project' => $project,
+            'form' => $form->createView(),
         ]);
     }
+
 
     #[Route('/projects/modify/{id}/matching', name: 'modifyProject.matching', methods: ['GET'])]
     public function modifyProjectMatching(
@@ -201,18 +244,47 @@ final class OrganisationProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/projects/modify/{id}/work-packages', name: 'modifyProject.workPackages', methods: ['GET'])]
+    #[Route('/projects/modify/{id}/work-packages', name: 'modifyProject.workPackages', methods: ['GET', 'POST'])]
     public function modifyProjectWorkPackages(
         string $id,
+        Request $request,
         ProjectRepository $projectRepository,
+        WorkPackageCrudService $service,
+        GetOrgProjectWorkPackagesHandler $overviewHandler,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
 
+        $dto = new WorkPackageFormDTO();
+        $form = $this->createForm(WorkPackageType::class, $dto, [
+            'csrf_token_id' => 'create_work_package_' . $id,
+        ]);
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            try {
+                $service->create($project, $dto);
+                $this->addFlash('success', 'Werkpakket aangemaakt.');
+
+                return $this->redirectToRoute(
+                    'org.modifyProject.workPackages',
+                    ['id' => $id],
+                    Response::HTTP_SEE_OTHER
+                );
+            } catch (\InvalidArgumentException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
+            }
+        }
+
         return $this->render('pages/org/projects/modify-work-packages.html.twig', [
+            ...$overviewHandler->handle($id),
             'id' => $id,
             'project' => $project,
+            'projectTitle' => $project->getTitle(),
+            'form' => $form->createView(),
         ]);
     }
+
 
     #[Route(
         '/projects/modify/{id}/participants/applications/{applicationId}/accept',

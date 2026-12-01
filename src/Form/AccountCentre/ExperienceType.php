@@ -24,7 +24,8 @@ final class ExperienceType extends AbstractType
                 'constraints' => [new NotBlank(message: 'Vul een functietitel in.'), new Length(max: 255)],
             ])
             ->add('organisationName', TextType::class, [
-                'constraints' => [new NotBlank(message: 'Vul een bedrijf of organisatie in.'), new Length(max: 255)],
+                'required' => false,
+                'constraints' => [new Length(max: 255)],
             ])
             ->add('isCurrent', CheckboxType::class, [
                 'required' => false,

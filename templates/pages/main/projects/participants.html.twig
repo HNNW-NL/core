@@ -16,8 +16,22 @@
 
 {# Page content #}
 {% block body %}
-    <div class="content-panel">
-    <h2>Projects - Participants</h2>
-    <p>Main - projects participants page. For project {{ slug }}.</p>
-    </div>
+    {% include "core/main/_project_navigation.html.twig" %}
+
+    <section class="content-panel">
+        <h2>Projectdeelnemers</h2>
+
+        {% for participant in overview.participants %}
+            <article class="project-participant">
+                <h3>{{ participant.profile.displayName ?: 'Deelnemer' }}</h3>
+                <p>{{ participant.role.name|default('Deelnemer') }}</p>
+
+                {% if project.ownerAccount and project.ownerAccount.profile == participant.profile %}
+                    <strong>Projectleider</strong>
+                {% endif %}
+            </article>
+        {% else %}
+            <p>Dit project heeft nog geen actieve deelnemers.</p>
+        {% endfor %}
+    </section>
 {% endblock %}
