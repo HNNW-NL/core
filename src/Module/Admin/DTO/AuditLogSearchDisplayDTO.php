@@ -6,10 +6,10 @@ use DateTimeImmutable;
 use App\Twig\Components\Shared\Search;
 
 class AuditLogSearchDisplayDTO
-{   
-   
+{
+
    #[Search\Label("Gemaakt op")]
-   public ?DateTimeImmutable $createdAt = null; 
+   public ?DateTimeImmutable $createdAt = null;
 
    #[Search\Label("Gebruikersnaam")]
    public ?string $actorUsername = '';

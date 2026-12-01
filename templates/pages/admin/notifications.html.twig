@@ -50,15 +50,15 @@
                     {% else %}
                         {% for notification in notifications %}
                             <tr>
-                                <td>{{ notification.account.username }}</td>
+                                <td>{{ notification.account?.username ?? '-' }}</td>
                                 <td>{{ notification.senderAccount?.username }}</td>
                                 <td>{{ notification.type }}</td>
                                 <td>{{ notification.title }}</td>
                                 <td>{{ notification.message}}</td>
                                 <td>{{ notification.route }}</td>
-                                <td>{{ notification.readAt?.date('d-m-Y H:i') }}</td>
+                                <td>{{ notification.readAt ? notification.readAt|date('d-m-Y H:i') : '-' }}</td>
                                 <td>{{ notification.createdAt|date('d-m-Y H:i') }}</td>
-                                <td>{{ notification.dataJson }}</td>
+                                <td>{{ notification.dataJson|json_encode }}</td>
                             </tr>
                         {% endfor %}
 
@@ -85,32 +85,33 @@
         <twig:Shared:Card:Header>Maak notificatie</twig:Shared:Card:Header>
         <twig:Shared:Card:Content>
             {{ form_start(form) }}
+            {{ form_errors(form) }}
             <table>
                 <tbody>
                     <tr>
                         <td>Ontvanger: </td>
-                        <td>{{form_widget(form.account)}}</td>
+                        <td>{{ form_errors(form.account) }}{{ form_widget(form.account) }}</td>
                     </tr>
                     <tr>
                         <td>Titel: </td>
-                        <td>{{form_widget(form.title)}}</td>
+                        <td>{{ form_errors(form.title) }}{{ form_widget(form.title) }}</td>
                     </tr>
                     <tr>
                         <td>Type: </td>
-                        <td>{{form_widget(form.type)}}</td>
+                        <td>{{ form_errors(form.type) }}{{ form_widget(form.type) }}</td>
                     </tr>
                     <tr>
                         <td>Bericht: </td>
-                        <td>{{form_widget(form.message)}}</td>
+                        <td>{{ form_errors(form.message) }}{{ form_widget(form.message) }}</td>
                     </tr>
                 </tbody>
             </table>
-            <button>verstuur</button>
+            <button type="submit">Verstuur</button>
                 {{ form_rest(form) }}
             {{ form_end(form) }}
         </twig:Shared:Card:Content>
     </twig:Shared:Card>
-    
+
 </div>
 
 {% endblock %}

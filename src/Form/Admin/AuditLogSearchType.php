@@ -13,13 +13,13 @@ class AuditLogSearchType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
-        $builder            
+        $builder
              ->add('actor', AccountAutocompleteField::class,
-                ['multiple' => false,'attr' =>['autocomplete' => 'off']]
+                ['required' => false, 'multiple' => false,'attr' =>['autocomplete' => 'off']]
             )->add('startPeriod', DateTimeType::class,
-                ['required' => false,'attr' =>['autocomplete' => 'off']])
+                ['input' => 'datetime_immutable', 'required' => false,'attr' =>['autocomplete' => 'off']])
             ->add('endPeriod', DateTimeType::class,
-                ['required' => false,'attr' =>['autocomplete' => 'off']])
+                ['input' => 'datetime_immutable', 'required' => false,'attr' =>['autocomplete' => 'off']])
         ;
     }
 

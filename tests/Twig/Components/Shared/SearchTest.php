@@ -103,13 +103,13 @@ class SearchTest extends KernelTestCase
             Search::class, ["searchDTO" => $searchDTO]
         );
 
-        $testComponent->submitForm($input,'search');  
+        $testComponent->submitForm($input,'search');
 
         $this->assertStringContainsString($expectedResult,$testComponent->render());
     }
 
     public static function provideSearchData()
-    {        
+    {
         return array(
            "When Empty search Should returns results" => ['test',['audit_log_search' => [],'search']],
            "When Startdate today Should return no results" => ['Geen resultaten gevonden',['audit_log_search'=>['startPeriod' => new DateTimeImmutable()->format(DateTime::RFC3339)]]],
@@ -129,9 +129,9 @@ class SearchTest extends KernelTestCase
         );
 
         $input = ['audit_log_search'=>['startPeriod' => new DateTimeImmutable()->format(DateTime::RFC3339),'endPeriod' => new DateTimeImmutable('now')->modify('-1 days')->format(DateTime::RFC3339)]];
-        
-        try{       
-            $testComponent->submitForm($input,'search');  
+
+        try{
+            $testComponent->submitForm($input,'search');
         }catch(UnprocessableEntityHttpException $e){
             $this->assertStringContainsString('De einddatum moet na of hetzelfde als de startdatum zijn',$e->getMessage());
         }
@@ -151,9 +151,9 @@ class SearchTest extends KernelTestCase
 
         $admin = $this->accountRepository->findBy(['username'=> 'AdminUser'])[0];
         $input = ['audit_log_search'=>['actor' => $admin->getId()]];
-              
-        $testComponent->submitForm($input,'search');  
-        
+
+        $testComponent->submitForm($input,'search');
+
         $this->assertStringContainsString('Geen resultaten gevonden',$testComponent->render());
     }
 
@@ -169,7 +169,7 @@ class SearchTest extends KernelTestCase
             Search::class, ["searchDTO" => $searchDTO]
         );
 
-        $testComponent->submitForm([],'search');  
+        $testComponent->submitForm([],'search');
 
        $this->assertStringContainsString('href="/admin/logs?actorEmail=Test@test.nl&amp;actorUsername=TestUser"',$testComponent->render());
     }
@@ -187,13 +187,13 @@ class SearchTest extends KernelTestCase
         );
 
         try {
-            $testComponent->submitForm([],'search');  
+            $testComponent->submitForm([],'search');
         }catch(BadFunctionCallException $e)
         {
             $this->assertStringContainsString("Method 'invalidMethod' does not exist",$e->getMessage());
         }
 
-       
+
     }
 
     public function testWhenNoResultsShouldNotHaveNextAndPrev(): void
@@ -210,8 +210,8 @@ class SearchTest extends KernelTestCase
 
         $admin = $this->accountRepository->findBy(['username'=> 'AdminUser'])[0];
         $input = ['audit_log_search'=>['actor' => $admin->getId()]];
-              
-        $testComponent->submitForm($input,'search');  
+
+        $testComponent->submitForm($input,'search');
         $component = $testComponent->component();
 
 
@@ -235,14 +235,14 @@ class SearchTest extends KernelTestCase
 
         $admin = $this->accountRepository->findBy(['username'=> 'TestUser'])[0];
         $input = ['audit_log_search'=>['actor' => $admin->getId()]];
-              
-        $testComponent->submitForm($input,'search');  
+
+        $testComponent->submitForm($input,'search');
         $component = $testComponent->component();
 
         $this->assertNotNull($component->links['next']);
 
-        $testComponent->call('navigate',['link' => $component->links['next']]);  
-        
+        $testComponent->call('navigate',['link' => $component->links['next']]);
+
 
         $this->assertStringContainsString('test20',$testComponent->render());
     }
@@ -261,16 +261,16 @@ class SearchTest extends KernelTestCase
 
         $admin = $this->accountRepository->findBy(['username'=> 'TestUser'])[0];
         $input = ['audit_log_search'=>['actor' => $admin->getId()]];
-              
-        $testComponent->submitForm($input,'search');  
+
+        $testComponent->submitForm($input,'search');
         $component = $testComponent->component();
 
         $this->assertNotNull($component->links[2]);
 
         $this->assertStringContainsString('<span class="currentPage">1</span>',$testComponent->render());
 
-        $testComponent->call('navigate',['link' => $component->links[2]]);  
-        
+        $testComponent->call('navigate',['link' => $component->links[2]]);
+
 
         $this->assertStringContainsString('test20',$testComponent->render());
     }
@@ -291,14 +291,14 @@ class SearchTest extends KernelTestCase
         $input = ['audit_log_search'=>['actor' => $admin->getId()]];
 
         $component = $testComponent->component();
-        $testComponent->submitForm($input,'search');       
+        $testComponent->submitForm($input,'search');
         $component = $testComponent->component();
-        $testComponent->call('navigate',['link' => $component->links['next']]);        
+        $testComponent->call('navigate',['link' => $component->links['next']]);
         $component = $testComponent->component();
 
         $this->assertNotNull($component->links['prev']);
-        
-        $testComponent->call('navigate',['link' => $component->links['prev']]);  
+
+        $testComponent->call('navigate',['link' => $component->links['prev']]);
 
         $this->assertStringContainsString('test',$testComponent->render());
     }
@@ -316,7 +316,7 @@ class AuditLogDisplayDTOTest{
 
    #[Search\Label("Gemaakt op")]
    #[Search\Path('admin.logs')]
-   public ?DateTimeImmutable $createdAt = null; 
+   public ?DateTimeImmutable $createdAt = null;
 
    #[Search\Label("Gebruikersnaam")]
    public ?string $actorUsername = '';
@@ -342,7 +342,7 @@ class InvalidDisplayDTOTest{
 
    #[Search\Label("Gemaakt op")]
    #[Search\Path('admin.logs')]
-   public ?DateTimeImmutable $createdAt = null; 
+   public ?DateTimeImmutable $createdAt = null;
 
    #[Search\Label("Gebruikersnaam")]
    public ?string $actorUsername = '';

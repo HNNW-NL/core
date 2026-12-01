@@ -18,7 +18,7 @@ class NotificationSearchType extends AbstractType
             ['empty_data' => '',
              'required' => false])
              ->add('user', AccountAutocompleteField::class,
-             ['multiple' => false
+             ['required' => false, 'multiple' => false
              ])
         ;
     }

@@ -1,0 +1,20 @@
+{% extends 'layouts/ac.base.html.twig' %}
+
+{% block title %}Werkervaring bewerken{% endblock %}
+
+{% block body %}
+    <div id="account-centre-container">
+        <a href="{{ path('account.experience') }}" class="btn-back">
+            Terug naar werkervaring
+        </a>
+
+        <div class="dashboard-header">
+            <h1>Werkervaring bewerken</h1>
+            <p>Wijzig de gegevens van jouw werkervaring.</p>
+        </div>
+
+        <div class="account-form-container">
+            {% include 'pages/account-centre/_experience_form.html.twig' %}
+        </div>
+    </div>
+{% endblock %}

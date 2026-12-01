@@ -16,9 +16,9 @@ class AccountSearchType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
-        $builder            
+        $builder
              ->add('account', AccountAutocompleteField::class,
-                ['label' => 'Gebruiker','multiple' => false,'attr' =>['autocomplete' => 'off']]
+                ['label' => 'Gebruiker','required' => false, 'multiple' => false,'attr' =>['autocomplete' => 'off']]
             )->add('status', AccountStatusAutocompleteField::class,
                 ['label' => 'Status','required' => false,'attr' =>['autocomplete' => 'off']])
         ;

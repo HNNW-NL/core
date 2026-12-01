@@ -8,7 +8,7 @@ use DateTimeInterface;
 
 /**
  * ArrayExtension
- * 
+ *
  * Twig extension with geniric helpfull functions
  */
 final class AppExtension extends AbstractExtension
@@ -19,7 +19,7 @@ final class AppExtension extends AbstractExtension
 
     /**
      * Register Twig functions provided by this extension
-     * 
+     *
      * @return TwigFunction[]
      */
     public function getFilters(): array

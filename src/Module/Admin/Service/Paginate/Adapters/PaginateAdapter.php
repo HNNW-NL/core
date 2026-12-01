@@ -21,7 +21,7 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
     /**
      * @var ?string $prevLink link used in previous request
      */
-    protected ?string $prevLink = '';    
+    protected ?string $prevLink = '';
 
     /**
      * @var array $where multi array of where and join conditions
@@ -44,16 +44,21 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
 
     protected bool $isInitialized = false;
 
-   
+
     public function initialize(EntityRepository $repository,array $where,array $orderBy,int $limit = 20)
     {
+        $this->hasFetched = false;
+        $this->cachedItems = null;
+        $this->prevLink = '';
+        $this->links = ['next' => null, 'prev' => null];
+
         $this->repository = $repository;
         $this->limit = $limit;
         $this->where = $where;
         $this->orderBy = $orderBy;
         $this->isInitialized = true;
     }
-    
+
     public function getLinks(int $maxPages = 10): array
     {
         $this->ensureFetch($this->prevLink);
@@ -77,9 +82,9 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
         if(!$this->isInitialized)
         {
             throw new LogicException("CursorAdapter is not initialized call the method 'initialize' first");
-        }        
+        }
         $this->ensureFetch($link);
-        return $this->cachedItems;        
+        return $this->cachedItems;
     }
 
     protected function ensureFetch(?string $link = null)
@@ -114,7 +119,7 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
 
         $this->addWhere($qb);
         $this->addOrder($qb);
-        
+
         $results = $qb->getQuery()->getResult();
         return (count($results) > 0) ?  "page=".$link : null;
     }
@@ -131,7 +136,7 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
     {
         foreach($this->where[0] as $where)
         {
-            
+
             if($where != null)
             {
                 $value = $where[0];
@@ -139,8 +144,8 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
                 $alias = $where[2];
                 $key = $where[3];
 
-                if($value != null)
-                {                    
+                if ($value !== null && $value !== '')
+                {
                     $whereQuery = $alias.'.'.$key;
                     $parameter = uniqid('parameter');
                     $qb->andWhere($whereQuery .' '.$compare.' :'. $parameter)

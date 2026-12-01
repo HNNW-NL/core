@@ -29,5 +29,5 @@ class CreateNotificationDTO
    #[Assert\NotBlank]
    public string $message = '';
 
-   
+
 }

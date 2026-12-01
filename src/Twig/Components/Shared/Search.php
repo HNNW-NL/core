@@ -30,33 +30,33 @@ class Search extends AbstractController
 
     /**
     * @var array $results that is display in the display table
-    */ 
+    */
     public array $results = [];
-    /** 
+    /**
     * @var array $pathParameters that are passed to links created in the result table
-    */ 
+    */
     public array $pathParameters = [];
     /**
      * @var array $pathParametersFields of parameters of result that should be saved
-     */ 
+     */
     #[LiveProp]
     public array $pathParametersFields = [];
-    
+
     /**
     * @var array $links paginate links to all possible pages
-    */ 
+    */
     #[LiveProp]
     public ?array $links = [];
 
     /**
     * @var bool $hasSearched if there already has been search once
-    */ 
+    */
     #[LiveProp]
     public bool $hasSearched = false;
 
     /**
     * @var array $where paginateService where clause
-    */ 
+    */
     #[LiveProp(hydrateWith: 'hydrateMultiLevelArray', dehydrateWith: 'dehydrateMultiLevelArray')]
     public array $where = [];
 
@@ -90,8 +90,29 @@ class Search extends AbstractController
     {
     }
 
+    private function assertSearchAccess(): void
+    {
+        $permission = match ($this->searchDTO->entity) {
+            \App\Entity\Account\Account::class =>
+                'ADMIN_MANAGE_ACCOUNTS',
+
+            \App\Entity\Log\AuditLog::class,
+            \App\Entity\Log\SystemLog::class =>
+                'ADMIN_VIEW_LOGS',
+
+            default => throw $this->createAccessDeniedException(
+                'No authorization policy defined for this search.'
+            ),
+        };
+
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+        $this->denyAccessUnlessGranted($permission);
+    }
+
     protected function instantiateForm(): FormInterface
     {
+        $this->assertSearchAccess();
+
         if($this->formData == null)
         {
             $this->formData = new $this->searchDTO->dto;
@@ -102,7 +123,9 @@ class Search extends AbstractController
     #[PostMount]
     public function postMount() : void
     {
-        $displayFields =  get_class_vars($this->searchDTO->displayDTO); 
+        $this->assertSearchAccess();
+
+        $displayFields =  get_class_vars($this->searchDTO->displayDTO);
 
         $reflectionObject = new ReflectionClass($this->searchDTO->displayDTO);
         $pathParameters = $reflectionObject->getAttributes(PathParameter::class);
@@ -111,11 +134,11 @@ class Search extends AbstractController
             $value = $pathParameter->getArguments();
             if(count($value) == 2)
             {
-                $this->pathParametersFields[$value[0]] = $value[1]; 
+                $this->pathParametersFields[$value[0]] = $value[1];
             }else{
                 $this->pathParametersFields[$value[0]] = 'get'.ucfirst($value[0]);
             }
-            
+
         }
 
         foreach($displayFields as $field => $value)
@@ -139,11 +162,13 @@ class Search extends AbstractController
             }
         }
     }
-    
+
 
     #[LiveAction]
     public function search()
-    {        
+    {
+        $this->assertSearchAccess();
+
         $this->submitForm();
         $form = $this->getForm();
         if($form->isValid())
@@ -151,7 +176,7 @@ class Search extends AbstractController
             $data = $this->getForm()->getData();
             $this->paginate->setMode($this->mode);
             $this->paginate->paginate($this->getRepository(),$data,$this->searchDTO->orderBy,$this->limit);
-            $results = $this->paginate->getPage();  
+            $results = $this->paginate->getPage();
             $this->where = $this->paginate->getWhere();
             $this->links = $this->paginate->getLinks();
             $this->hasSearched = true;
@@ -162,12 +187,18 @@ class Search extends AbstractController
                 $this->currentPage =  1;
             }
         }
-        
+
     }
 
     #[LiveAction]
     public function navigate(#[LiveArg] string $link)
-    {  
+    {
+        $this->assertSearchAccess();
+
+        if (!$this->hasSearched || !in_array($link, $this->links ?? [], true)) {
+            throw $this->createAccessDeniedException('Invalid pagination link.');
+        }
+
         if($this->mode == PaginateAdapterMode::OffsetMode)
         {
             parse_str($link , $output);
@@ -175,11 +206,11 @@ class Search extends AbstractController
         }
         $this->paginate->setMode($this->mode);
         $this->paginate->paginate($this->getRepository(),$this->where,$this->searchDTO->orderBy,$this->limit);
-        $results = $this->paginate->getPage($link); 
+        $results = $this->paginate->getPage($link);
         $this->links = $this->paginate->getLinks();
         $this->results = $this->toDisplayDto($results);
         $this->pathParameters = $this->getPathParameters($results);
-        
+
     }
 
     public function dehydrateMultiLevelArray(array $where)
@@ -196,7 +227,7 @@ class Search extends AbstractController
     {
         $result = [];
         foreach($array as $object )
-        {            
+        {
             array_push($result,$this->objectMapper->map($object,$this->searchDTO->displayDTO));
         }
 
@@ -207,9 +238,9 @@ class Search extends AbstractController
     {
         $pathParameters = [];
         foreach($array as $object )
-        {          
+        {
             $parameters = [];
-            foreach($this->pathParametersFields as $parameter => $method)  
+            foreach($this->pathParametersFields as $parameter => $method)
             {
                 if(method_exists($object,$method))
                 {

@@ -3,25 +3,39 @@
 namespace App\Module\Main\Controller;
 
 use App\Entity\Project\Project;
-use App\Module\Main\Handler\GetProjectWorkPackagesHandler;
 use App\Module\Main\Handler\WorkPackageTaskEnrollmentHandler;
 use App\Module\Main\Service\CurrentProfileProvider;
 use App\Repository\Project\PackageTaskRepository;
 use App\Repository\Project\ProjectRepository;
+use App\Repository\Project\WorkPackageRepository;
 use App\Security\Voter\ProjectVoter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use App\Form\Main\ProjectApplyType;
+use App\Module\Main\DTO\ProjectApplyDto;
+use App\Module\Main\DTO\ProjectApplyResult;
+use App\Module\Main\DTO\ProjectApplyStatus;
+use App\Module\Main\Handler\ProjectApplyHandler;
 
 #[Route('/projects', name: 'main.projects.')]
 final class ProjectsController extends AbstractController
 {
     #[Route('', name: 'home', methods: ['GET'])]
-    public function index(): Response
+    public function index(ProjectRepository $projectRepository): Response
     {
-        return $this->render('pages/main/projects.html.twig');
+        $projects = $projectRepository->createQueryBuilder('p')
+            ->andWhere('p.deletedAt IS NULL')
+            ->andWhere('p.publishedAt IS NOT NULL')
+            ->andWhere('p.visibility = :visibility')
+            ->setParameter('visibility', 'public')
+            ->orderBy('p.publishedAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+
+        return $this->render('pages/main/projects.html.twig', ['projects' => $projects]);
     }
 
     #[Route('/{slug}', name: 'detail', methods: ['GET'])]
@@ -41,11 +55,75 @@ final class ProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/{slug}/apply', name: 'apply', methods: ['GET'])]
-    public function apply(string $slug): Response
-    {
+    #[Route('/{slug}/apply', name: 'apply', methods: ['GET', 'POST'])]
+    public function apply(
+        string $slug,
+        Request $request,
+        ProjectRepository $projectRepository,
+        CurrentProfileProvider $currentProfileProvider,
+        ProjectApplyHandler $projectApplyHandler,
+    ): Response {
+        $project = $this->getProjectAndCheckViewAccess(
+            $slug,
+            $projectRepository,
+            true
+        );
+
+        if ($this->getUser() === null) {
+            $this->addFlash(
+                'error',
+                'Je moet ingelogd zijn om je aan te melden voor een project.'
+            );
+
+            return $this->redirectToRoute(
+                'auth.login',
+                [],
+                Response::HTTP_SEE_OTHER
+            );
+        }
+
+        $profile = $currentProfileProvider->getProfile();
+
+        if ($profile === null) {
+            return $this->render('pages/main/projects/apply.html.twig', [
+                'slug' => $slug,
+                'project' => $project,
+                'form' => null,
+                'blocked' => new ProjectApplyResult(
+                    ProjectApplyStatus::NoProfile,
+                    'Je hebt een profiel nodig om je aan te melden.'
+                ),
+            ]);
+        }
+
+        $dto = new ProjectApplyDto();
+        $form = $this->createForm(ProjectApplyType::class, $dto);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $result = $projectApplyHandler->handle(
+                $project,
+                $profile,
+                $dto
+            );
+
+            $this->addFlash(
+                $result->isSuccessful() ? 'success' : 'warning',
+                $result->message
+            );
+
+            return $this->redirectToRoute(
+                'main.projects.apply',
+                ['slug' => $slug],
+                Response::HTTP_SEE_OTHER
+            );
+        }
+
         return $this->render('pages/main/projects/apply.html.twig', [
             'slug' => $slug,
+            'project' => $project,
+            'form' => $form,
+            'blocked' => $projectApplyHandler->check($project, $profile),
         ]);
     }
 
@@ -69,6 +147,7 @@ final class ProjectsController extends AbstractController
     public function participants(
         string $slug,
         ProjectRepository $projectRepository,
+        \App\Module\Main\Service\ProjectParticipantsService $participantsService,
     ): Response {
         $project = $this->getProjectAndCheckViewAccess(
             $slug,
@@ -78,6 +157,7 @@ final class ProjectsController extends AbstractController
         return $this->render('pages/main/projects/participants.html.twig', [
             'slug' => $slug,
             'project' => $project,
+            'overview' => $participantsService->overview($project),
         ]);
     }
 
@@ -101,6 +181,7 @@ final class ProjectsController extends AbstractController
     public function tasks(
         string $slug,
         ProjectRepository $projectRepository,
+        WorkPackageRepository $workPackageRepository,
     ): Response {
         $project = $this->getProjectAndCheckViewAccess(
             $slug,
@@ -110,10 +191,14 @@ final class ProjectsController extends AbstractController
         return $this->render('pages/main/projects/tasks.html.twig', [
             'slug' => $slug,
             'project' => $project,
+            'packageTasks' => array_merge([], ...array_map(
+                static fn ($workPackage): array => $workPackage->getWorkPackageTasks()->toArray(),
+                $workPackageRepository->findActiveByProject($project)
+            )),
         ]);
     }
 
-    #[Route('/{slug}/tasks/{taskId}/enroll', name: 'tasks.enroll', methods: ['POST'])]
+    #[Route('/{slug}/tasks/{taskId}/enroll', name: 'workPackages.enrollTask', methods: ['POST'])]
     public function enrollTask(
         string $slug,
         string $taskId,
@@ -210,7 +295,7 @@ final class ProjectsController extends AbstractController
     #[Route('/{slug}/work-packages', name: 'workPackages', methods: ['GET'])]
     public function workPackages(
         string $slug,
-        GetProjectWorkPackagesHandler $handler,
+        WorkPackageRepository $workPackageRepository,
         ProjectRepository $projectRepository,
     ): Response {
         $project = $this->getProjectAndCheckViewAccess(
@@ -221,7 +306,7 @@ final class ProjectsController extends AbstractController
         return $this->render('pages/main/projects/work-packages.html.twig', [
             'slug' => $slug,
             'project' => $project,
-            'workPackages' => $handler->handle($slug),
+            'workPackages' => $workPackageRepository->findActiveByProject($project),
         ]);
     }
 
@@ -240,10 +325,11 @@ final class ProjectsController extends AbstractController
             throw $this->createNotFoundException('Project niet gevonden.');
         }
 
-        if (
-            !$allowPublicAccess
-            || $project->getVisibility() === 'private'
-        ) {
+        if ($allowPublicAccess && $project->getVisibility() === 'public' && $project->getPublishedAt() !== null) {
+            return $project;
+        }
+
+        if (!$allowPublicAccess || $project->getVisibility() !== 'public' || $project->getPublishedAt() === null) {
             $this->denyAccessUnlessGranted(ProjectVoter::VIEW, $project);
         }
 

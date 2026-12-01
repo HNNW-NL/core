@@ -1,4 +1,4 @@
-<?php 
+<?php
 
 namespace App\Repository\Log;
 
@@ -18,11 +18,11 @@ class SystemLogRepository extends ServiceEntityRepository
     {
         return $this->findBy(
             [],
-            ['createdAt' => 'DESC'],
+            ['id' => 'DESC'],
             $limit
         );
-    } 
-    
+    }
+
     public function findByCursor(?SystemLog $cursor = null,?string $level = null,?DateTimeImmutable $startPeriod = null , ?DateTimeImmutable $endPeriod = null,bool $isForward = true, int $limit = 20) : array
     {
         $qb =  $this->createQueryBuilder('systemlog');
@@ -56,14 +56,14 @@ class SystemLogRepository extends ServiceEntityRepository
             $query->andWhere('systemlog.createdAt <= :endPeriod')
             ->setParameter('endPeriod', $endPeriod);
         }
-        
+
         if(!$isForward)
         {
             // reorder systemlog to be ascending
             $query = $query->getQuery()
-            ->getResult();    
+            ->getResult();
                 usort($query, function($a, $b) {
-                    $sort = $a->getCreatedAt() <=> $b->getCreatedAt();                     
+                    $sort = $a->getCreatedAt() <=> $b->getCreatedAt();
                     return ($sort  != 0)? $sort  : strcmp($a->getId(), $b->getId());
                 });
             return  $query;

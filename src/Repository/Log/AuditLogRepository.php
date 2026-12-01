@@ -22,7 +22,7 @@ class AuditLogRepository extends ServiceEntityRepository
     public function findLatest(int $limit = 100): array
     {
         return $this->createQueryBuilder('auditLog')
-            ->orderBy('auditLog.createdAt', 'DESC')
+            ->orderBy('auditLog.id', 'DESC')
             ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
@@ -62,14 +62,14 @@ class AuditLogRepository extends ServiceEntityRepository
             $query->andWhere('auditLog.createdAt <= :endPeriod')
             ->setParameter('endPeriod', $endPeriod);
         }
-        
+
         if(!$isForward)
         {
             // reorder auditlogs to be ascending
             $query = $query->getQuery()
-            ->getResult();    
+            ->getResult();
                 usort($query, function($a, $b) {
-                    $sort = $a->getCreatedAt() <=> $b->getCreatedAt();                     
+                    $sort = $a->getCreatedAt() <=> $b->getCreatedAt();
                     return ($sort  != 0)? $sort  : strcmp($a->getId(), $b->getId());
                 });
             return  $query;

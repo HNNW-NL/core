@@ -5,7 +5,7 @@ namespace App\Module\Admin\Service\Paginate\Adapters;
 use Doctrine\ORM\EntityRepository;
 
 interface PaginateAdapterInterface{
-    
+
     /**
      * Returns links to pages that can be navigated to from last page
      * @var int $maxPages max amount of pages to return does not include previous en next link

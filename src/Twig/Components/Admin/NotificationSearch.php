@@ -24,7 +24,14 @@ class NotificationSearch extends AbstractController
     #[LiveProp]
     public ?NotificationSearchDTO $formData = null;
 
-    public array $notifications = [];
+    #[LiveProp]
+    public ?string $searchedTitle = null;
+
+    #[LiveProp]
+    public ?\App\Entity\Account\Account $searchedAccount = null;
+
+    #[LiveProp]
+    public bool $hasSearched = false;
 
     public function __construct(private NotificationRepository $notificationRepository)
     {
@@ -32,6 +39,10 @@ class NotificationSearch extends AbstractController
 
     protected function instantiateForm(): FormInterface
     {
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+        $this->denyAccessUnlessGranted('ADMIN_VIEW_DASHBOARD');
+        $this->denyAccessUnlessGranted('ADMIN_MANAGE_ACCOUNTS');
+
         if($this->formData == null)
         {
             $this->formData = new NotificationSearchDTO();
@@ -41,14 +52,34 @@ class NotificationSearch extends AbstractController
 
     public function get(): array
     {
-        return $this->notificationRepository->findLatestChanged();
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+        $this->denyAccessUnlessGranted('ADMIN_VIEW_DASHBOARD');
+        $this->denyAccessUnlessGranted('ADMIN_MANAGE_ACCOUNTS');
+
+        return $this->hasSearched
+            ? $this->notificationRepository->findByTitleAndReceiver(
+                title: $this->searchedTitle,
+                account: $this->searchedAccount,
+            )
+            : $this->notificationRepository->findLatestChanged(10);
     }
 
     #[LiveAction]
-    public function search(NotificationRepository $notificationRepository)
+    public function search(): void
     {
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+        $this->denyAccessUnlessGranted('ADMIN_VIEW_DASHBOARD');
+        $this->denyAccessUnlessGranted('ADMIN_MANAGE_ACCOUNTS');
+
         $this->submitForm();
+
+        if (!$this->getForm()->isValid()) {
+            return;
+        }
+
         $post = $this->getForm()->getData();
-        $this->notifications = $notificationRepository->findByTitleAndReceiver($post->title,$post->user?->getUsername());
+        $this->searchedTitle = $post->title;
+        $this->searchedAccount = $post->user;
+        $this->hasSearched = true;
     }
 }

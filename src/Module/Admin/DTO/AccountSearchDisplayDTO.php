@@ -11,36 +11,36 @@ use Symfony\Component\ObjectMapper\Attribute\Map;
 
 #[PathParameter('id')]
 class AccountSearchDisplayDTO
-{   
+{
    #[Search\Label("Geregistreert op")]
    #[Path('admin.accounts.modify')]
-   public ?DateTimeImmutable $createdAt = null;  
+   public ?DateTimeImmutable $createdAt = null;
 
    #[Search\Label("Gebruikersnaam")]
    #[Path('admin.accounts.modify')]
-   public ?string $username = null;   
+   public ?string $username = null;
 
-   #[Search\Label("Email")] 
+   #[Search\Label("Email")]
    #[Path('admin.accounts.modify')]
-   public ?string $email = ''; 
+   public ?string $email = '';
 
    #[Map(source:'status',transform:[AccountSearchDisplayDTO::class,'toStatus'])]
    #[Search\Label("Status")]
    #[Path('admin.accounts.modify')]
-   public ?string $status = '';  
+   public ?string $status = '';
 
    #[Map(source:'emailVerifiedAt', transform:[AccountSearchDisplayDTO::class, 'toVerificationStatus'])]
    #[Search\Label('Verificatiestatus')]
    #[Path('admin.accounts.modify')]
-   public string $verificationStatus = 'Geverificeerd';  
+   public string $verificationStatus = 'Geverificeerd';
 
    static function toVerificationStatus(?DateTimeImmutable $emailVerifiedAt)
    {
       return ($emailVerifiedAt != null) ? 'Geverificeerd': 'Niet geverificeerd';
-   } 
+   }
 
    static function toStatus(?Status $status)
    {
       return ($status != null) ? $status->getName() : 'Onbekend';
-   } 
+   }
 }

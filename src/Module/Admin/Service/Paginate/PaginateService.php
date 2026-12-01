@@ -86,7 +86,7 @@ class PaginateService
         {
             $this->adapter->initialize($this->repository,$this->where,$this->orderBy,$this->limit);
         }
-        
+
     }
 
 
@@ -98,7 +98,7 @@ class PaginateService
         if(!$this->isInitialized)
         {
             throw new LogicException("PaginateService is not initialized call the method 'paginate' first");
-        }        
+        }
         return $this->adapter->getPage($link);
     }
 
@@ -145,28 +145,28 @@ class PaginateService
 
         foreach($where as $key => $value)
         {
-            $compare = '=';            
+            $compare = '=';
             $property = new ReflectionProperty($where::class, $key);
             $alias = 'q';
-                       
+
             $joinAttributes = $property->getAttributes(Join::class);
             if(count($joinAttributes) > 0)
             {
                 $arguments = $joinAttributes[0]->getArguments();
                 $alias = $arguments[0];
                 $whereArray[1][$arguments[1]] = $arguments[0];
-                
+
                 if(is_object($value))
                 {
                     if(method_exists($value,'getId'))
-                    {                        
+                    {
                         $value = (string) $value->getId();
                     }else{
                         throw new BadFunctionCallException("Expected object to have method 'getId'");
                     }
                 }
                 array_push($whereArray[0],[$value,'=',$alias,'id']);
-            } 
+            }
 
             if(is_object($value))
             {
@@ -186,11 +186,11 @@ class PaginateService
                 $arguments = $whereAttributes[0]->getArguments();
                 $key = $arguments[0];
                 $compare = $arguments[1];
-                array_push($whereArray[0],[$value,$compare,$alias,$key]);                
-                
+                array_push($whereArray[0],[$value,$compare,$alias,$key]);
+
             } else if(count($joinAttributes) == 0){
                 array_push($whereArray[0],[$value,$compare,$alias,$key]);
-            }            
+            }
         }
 
         return $whereArray;

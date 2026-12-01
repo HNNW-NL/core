@@ -29,72 +29,69 @@
             </div>
         {% endfor %}
 
+        {% for message in app.flashes('error') %}
+            <div class="account-flash" role="alert">
+                {{ message }}
+            </div>
+        {% endfor %}
+
         <div class="account-form-container">
             <div class="form-internal-header">
                 <h2>Wijzig je profielgegevens</h2>
                 <p>Pas je gegevens aan om je profiel up-to-date te houden - je gegevens blijven veilig.</p>
             </div>
 
-            <form action="{{ path('account.modify') }}" method="POST">
+            {{ form_start(form) }}
+                {{ form_errors(form) }}
+
                 <div class="form-group">
-                    <label for="username">Gebruikersnaam</label>
-                    <input type="text" id="username" name="username" placeholder="Kies een gebruikersnaam" value="{{ account.username|default('') }}" required>
+                    {{ form_label(form.username, 'Gebruikersnaam') }}
+                    {{ form_widget(form.username) }}
+                    {{ form_errors(form.username) }}
                 </div>
 
                 <div class="form-group">
-                    <label for="first_name">Voornaam</label>
-                    <input type="text" id="first_name" name="first_name" placeholder="Voornaam" value="{{ profile.firstName|default('') }}" required>
+                    {{ form_label(form.firstName, 'Voornaam') }}
+                    {{ form_widget(form.firstName) }}
+                    {{ form_errors(form.firstName) }}
                 </div>
 
                 <div class="form-group">
-                    <label for="last_name">Achternaam</label>
-                    <input type="text" id="last_name" name="last_name" placeholder="Achternaam" value="{{ profile.lastName|default('') }}" required>
+                    {{ form_label(form.lastName, 'Achternaam') }}
+                    {{ form_widget(form.lastName) }}
+                    {{ form_errors(form.lastName) }}
                 </div>
 
                 <div class="form-group">
-                    <label for="avatar_url">Avatar URL</label>
-                    <input type="text" id="avatar_url" name="avatar_url" placeholder="https://example.com/avatar.png" value="{{ profile.avatarUrl|default('') }}">
+                    {{ form_label(form.displayName, 'Weergavenaam') }}
+                    {{ form_widget(form.displayName) }}
+                    {{ form_errors(form.displayName) }}
                 </div>
 
                 <div class="form-group">
-                    <label for="location">Locatie</label>
-                    <input type="text" id="location" name="location" placeholder="Bijv. Amsterdam, Nederland" value="{{ profile.location|default('') }}">
+                    {{ form_label(form.avatarUrl, 'Avatar URL') }}
+                    {{ form_widget(form.avatarUrl) }}
+                    {{ form_errors(form.avatarUrl) }}
                 </div>
 
                 <div class="form-group">
-                    <label for="bio">Over jezelf</label>
-                    <textarea id="bio" name="bio" rows="4" placeholder="Vertel iets over jezelf...">{{ profile.description|default('') }}</textarea>
+                    {{ form_label(form.location, 'Locatie') }}
+                    {{ form_widget(form.location) }}
+                    {{ form_errors(form.location) }}
                 </div>
 
-                {% if settings is defined and settings is not null %}
-                    <div class="form-group">
-                        <label for="language">Taal</label>
-                        <input type="text" id="language" name="language" maxlength="5" placeholder="nl" value="{{ settings.language|default('nl') }}" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="theme">Thema</label>
-                        <select id="theme" name="theme" required>
-                            <option value="light" {% if settings.theme|default('dark') == 'light' %}selected{% endif %}>White</option>
-                            <option value="dark" {% if settings.theme|default('dark') == 'dark' %}selected{% endif %}>Dark</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="profile_visibility">Profiel Zichtbaarheid</label>
-                        <select id="profile_visibility" name="profile_visibility" required>
-                            <option value="public" {% if settings.profileVisibility|default('public') == 'public' %}selected{% endif %}>Public</option>
-                            <option value="private" {% if settings.profileVisibility|default('public') == 'private' %}selected{% endif %}>Private</option>
-                        </select>
-                    </div>
-                {% endif %}
+                <div class="form-group">
+                    {{ form_label(form.description, 'Over jezelf') }}
+                    {{ form_widget(form.description) }}
+                    {{ form_errors(form.description) }}
+                </div>
 
                 <button type="submit" class="btn-primary">Wijzigingen opslaan</button>
 
                 <div class="form-footer-link">
                     Heb je je bedacht? <a href="{{ path('account.home') }}">Annuleren</a>
                 </div>
-            </form>
+            {{ form_end(form) }}
         </div>
     </div>
 {% endblock %}

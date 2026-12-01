@@ -35,20 +35,21 @@
             <th>DataJson</th>
         </thead>
         <tbody>
-        {% if this.notifications is empty %}
+        {% set notifications = this.get() %}
+        {% if notifications is empty %}
             <tr><td Colspan="9">Geen notificaties</td></tr>
         {% else %}
-        {% for notification in this.notifications %}
+        {% for notification in notifications %}
             <tr>
-                <td>{{ notification.account.username }}</td>
+                <td>{{ notification.account?.username ?? '-' }}</td>
                 <td>{{ notification.senderAccount?.username }}</td>
                 <td>{{ notification.type }}</td>
                 <td>{{ notification.title }}</td>
                 <td>{{ notification.message}}</td>
                 <td>{{ notification.route }}</td>
-                <td>{{ notification.readAt?.date('d-m-Y H:i') }}</td>
+                <td>{{ notification.readAt ? notification.readAt|date('d-m-Y H:i') : '-' }}</td>
                 <td>{{ notification.createdAt|date('d-m-Y H:i') }}</td>
-                <td>{{ notification.dataJson }}</td>
+                <td>{{ notification.dataJson|json_encode }}</td>
             </tr>
         {% endfor %}
 

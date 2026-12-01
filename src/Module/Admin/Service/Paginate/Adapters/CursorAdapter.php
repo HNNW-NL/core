@@ -17,16 +17,27 @@ class CursorAdapter extends PaginateAdapter{
         if($link != null)
         {
             parse_str($link , $output);
-            $cursor = $output['id'];
-            $isForward = $output['forward'] == 'true';
+            $cursor = $output['id'] ?? null;
+            $direction = $output['forward'] ?? null;
+
+            if (
+                !is_string($cursor)
+                || $cursor === ''
+                || strlen($cursor) > 128
+                || !in_array($direction, ['true', 'false'], true)
+            ) {
+                throw new \InvalidArgumentException('Invalid pagination cursor');
+            }
+
+            $isForward = $direction === 'true';
         }
-        
+
         $qb = $this->repository->createQueryBuilder('q');
         $qb->setMaxResults($this->limit);
 
         if($cursor)
         {
-            $compare = $isForward ? '>' : '<'; 
+            $compare = $this->cursorComparison($isForward);
             $qb->andWhere('q.id '.$compare.' :cursorId')->setParameter('cursorId',$cursor);
         }
 
@@ -35,14 +46,8 @@ class CursorAdapter extends PaginateAdapter{
 
         $this->cachedItems = $qb->getQuery()->getResult();
 
-        if(!$isForward)
-        {
-            $qb = $this->repository->createQueryBuilder('q');
-            $ids = array_map(fn($value) : string => (string)$value->getId(),$this->cachedItems);
-            $this->addOrder($qb);
-            $qb->where('q.id in(:ids)')
-                ->setParameter(':ids',$ids);
-            $this->cachedItems = $qb->getQuery()->getResult();
+        if (!$isForward) {
+            $this->cachedItems = array_reverse($this->cachedItems);
         }
 
         if(count($this->cachedItems) == $this->limit)
@@ -53,7 +58,7 @@ class CursorAdapter extends PaginateAdapter{
         }
         if(count($this->cachedItems) > 0)
         {
-            $this->links['prev']  = $cursor == null ? null : $this->getPrevPageLink($this->cachedItems[0]->getId());            
+            $this->links['prev']  = $cursor == null ? null : $this->getPrevPageLink($this->cachedItems[0]->getId());
         }else {
             $this->links['prev']  = null;
         }
@@ -67,7 +72,7 @@ class CursorAdapter extends PaginateAdapter{
 
         if($cursor)
         {
-            $qb->andWhere('q.id > :cursorId')->setParameter('cursorId',$cursor);
+            $qb->andWhere('q.id '.$this->cursorComparison(true).' :cursorId')->setParameter('cursorId',$cursor);
         }
 
         $this->addWhere($qb);
@@ -85,26 +90,35 @@ class CursorAdapter extends PaginateAdapter{
 
         if($cursor)
         {
-            $qb->andWhere('q.id < :cursorId')->setParameter('cursorId',$cursor);
+            $qb->andWhere('q.id '.$this->cursorComparison(false).' :cursorId')->setParameter('cursorId',$cursor);
         }
 
         $this->addWhere($qb);
         $this->addOrder($qb,true);
-        
+
         $results = $qb->getQuery()->getResult();
         return (count($results) > 0) ?  "forward=false&id=".$cursor : null;
     }
-    
+
     #[Override]
     protected function addOrder(QueryBuilder $qb, bool $inverse = false)
     {
         foreach($this->orderBy as $key => $value)
         {
             if($inverse)
-            { 
-                $value = strtoupper($value) == 'ASC' ? 'DESC' : 'ASC'; 
+            {
+                $value = strtoupper($value) == 'ASC' ? 'DESC' : 'ASC';
             }
             $qb->addOrderBy('q.'.$key,$value);
         }
+    }
+
+    private function cursorComparison(bool $forward): string
+    {
+        $descending = strtoupper(
+            $this->orderBy['id'] ?? 'ASC'
+        ) === 'DESC';
+
+        return $forward !== $descending ? '>' : '<';
     }
 }

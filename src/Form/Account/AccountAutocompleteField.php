@@ -16,6 +16,14 @@ class AccountAutocompleteField extends AbstractType
     {
         $resolver->setDefaults([
             'class' => Account::class,
+            'choice_label' => static fn (Account $account): string =>
+                $account->getUsername().' '.$account->getEmail(),
+            'security' => static fn (Security $security): bool =>
+                $security->isGranted('ROLE_ADMIN')
+                && (
+                    $security->isGranted('ADMIN_MANAGE_ACCOUNTS')
+                    || $security->isGranted('ADMIN_VIEW_LOGS')
+                ),
             'searchable_fields' => ['username','email'],
             'loading_more_text' => 'Meer resultaten aan het laden',
             'no_results_found_text' => 'Geen resultaten gevonden',

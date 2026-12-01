@@ -10,7 +10,7 @@ use App\Module\Admin\Service\Paginate\Attributes as Paginate;
 class AuditLogSearchDTO
 {
    #[Paginate\Where('createdAt','>')]
-   public ?DateTimeImmutable $startPeriod = null;   
+   public ?DateTimeImmutable $startPeriod = null;
 
    #[Assert\Expression(
        "this.startPeriod == null or this.endPeriod == null or this.startPeriod <= this.endPeriod",
@@ -21,5 +21,5 @@ class AuditLogSearchDTO
 
    #[Paginate\Join('Account','actorAccount')]
    public ?Account $actor  = null;
-   
+
 }

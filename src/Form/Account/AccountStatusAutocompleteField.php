@@ -16,9 +16,11 @@ class AccountStatusAutocompleteField extends AbstractType
     {
         $resolver->setDefaults([
             'class' => Status::class,
+            'choice_label' => 'name',
+            'security' => 'ADMIN_MANAGE_ACCOUNTS',
             'searchable_fields' => ['name'],
             'query_builder' => function (EntityRepository $er) {
-                    $qb = $er->createQueryBuilder('s');                    
+                    $qb = $er->createQueryBuilder('s');
                     return $qb->andWhere('lower(s.scope) = :scope')->setParameter(':scope','account');
             },
             'loading_more_text' => 'Meer resultaten aan het laden',

@@ -33,22 +33,19 @@
         {% endfor %}
 
         <div class="account-form-container">
-            <form action="{{ path('account.notifications') }}" method="POST">
+            {{ form_start(form) }}
+                {{ form_errors(form) }}
 
                 <div class="form-group-checkbox">
-                    <input type="checkbox" id="notify_projects" name="notify_projects" {% if settings and settings.emailNotificationsEnabled %}checked{% endif %}>
-                    <label for="notify_projects">
-                        <strong>Nieuwe Projecten</strong>
-                        <span>Ontvang direct een melding zodra er een nieuw project start dat matcht met jouw skills.</span>
+                    {{ form_widget(form.emailNotificationsEnabled) }}
+                    <label for="{{ form.emailNotificationsEnabled.vars.id }}">
+                        <strong>E-mailnotificaties</strong>
+                        <span>
+                            Ontvang e-mailupdates over projecten,
+                            nieuws en andere relevante activiteiten.
+                        </span>
                     </label>
-                </div>
-
-                <div class="form-group-checkbox">
-                    <input type="checkbox" id="notify_newsletter" name="notify_newsletter" {% if settings and settings.emailNotificationsEnabled %}checked{% endif %}>
-                    <label for="notify_newsletter">
-                        <strong>Maandelijkse Nieuwsbrief</strong>
-                        <span>Blijf op de hoogte van algemeen nieuws, updates en verhalen binnen de community.</span>
-                    </label>
+                    {{ form_errors(form.emailNotificationsEnabled) }}
                 </div>
 
                 <div class="form-group-checkbox">
@@ -65,7 +62,7 @@
                         Annuleren
                     </a>
                 </div>
-            </form>
+            {{ form_end(form) }}
         </div>
     </div>
 {% endblock %}

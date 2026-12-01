@@ -16,6 +16,8 @@ class OffsetAdapter extends PaginateAdapter{
     public function initialize(EntityRepository $repository,array $where,array $orderBy,int $limit = 20)
     {
         parent::initialize($repository,$where,$orderBy,$limit);
+        $this->maxPages = -1;
+        $this->currentPage = 1;
         $this->maxPages = $this->getMaxPages();
     }
 
@@ -27,7 +29,7 @@ class OffsetAdapter extends PaginateAdapter{
         $links = [];
         $links['prev'] = $this->links['prev'];
         $pagePosition = max($this->currentPage - floor($maxPages/2),1);
-        
+
         for($i = 0; $i < $maxPages; $i++)
         {
             if($pagePosition == $this->currentPage)
@@ -44,7 +46,7 @@ class OffsetAdapter extends PaginateAdapter{
         $links['next'] = $this->links['next'];
         return  $links;
     }
-    
+
     #[Override]
     protected function fetchItems(?string $link = null)
     {
@@ -54,14 +56,22 @@ class OffsetAdapter extends PaginateAdapter{
         if($link != null)
         {
             parse_str($link , $output);
-            $page = intval($output['page']);
-            if($page == 0)
-            {
-                throw new InvalidArgumentException('Expected page to be a int');
+            $page = filter_var(
+                $output['page'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => [
+                    'min_range' => 1,
+                    'max_range' => max(1, $this->maxPages),
+                ]]
+            );
+
+            if ($page === false) {
+                throw new InvalidArgumentException('Invalid page number');
             }
-            $this->currentPage = intval($page);
         }
-        
+
+        $this->currentPage = $page;
+
         $qb = $this->repository->createQueryBuilder('q');
         $qb->setFirstResult(($page-1)*$this->limit);
         $qb->setMaxResults($this->limit);
@@ -81,7 +91,7 @@ class OffsetAdapter extends PaginateAdapter{
         {
             if($page > 1)
             {
-                $this->links['prev'] = $this->getPrevPageLink($page);    
+                $this->links['prev'] = $this->getPrevPageLink($page);
             } else{
                 $this->links['prev'] = null;
             }

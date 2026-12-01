@@ -267,7 +267,7 @@ class PaginateServiceTest extends KernelTestCase
         catch(LogicException $e)
         {
             $this->assertEquals("PaginateService is not initialized call the method 'paginate' first",$e->getMessage());
-        }        
+        }
     }
 
     // hasPrevPage && hasNextPage
@@ -313,7 +313,7 @@ class PaginateServiceTest extends KernelTestCase
             [[true,true],[AuditLog::class,new AuditLogSearchDTO(),['next'],2,PaginateAdapterMode::OffsetMode]],
         );
     }
-    
+
     protected function tearDown(): void
     {
         parent::tearDown();
@@ -326,7 +326,7 @@ class PaginateServiceTest extends KernelTestCase
 class AuditLogMutpleWheresDTOTest{
 
    #[Paginate\Where('createdAt','>')]
-   public ?DateTimeImmutable $startPeriod = null;   
+   public ?DateTimeImmutable $startPeriod = null;
 
    #[Paginate\Where('createdAt','<')]
    public ?DateTimeImmutable $endPeriod = null;
