@@ -190,6 +190,11 @@ class WorkPackage
         return $this->workPackageTasks;
     }
 
+    public function getPackageTasks(): Collection
+    {
+        return $this->workPackageTasks;
+    }
+
     public function addWorkPackageTask(PackageTask $workPackageTask): static
     {
         if (!$this->workPackageTasks->contains($workPackageTask)) {

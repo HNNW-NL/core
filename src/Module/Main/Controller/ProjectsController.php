@@ -129,9 +129,10 @@ final class ProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/{slug}/tasks/{taskId}/enroll', name: 'workPackages.enrollTask', methods: ['POST'])]
+    #[Route('/{slug}/work-packages/{workPackageId}/tasks/{taskId}/enroll', name: 'tasks.enroll', methods: ['POST'])]
     public function enrollTask(
         string $slug,
+        string $workPackageId,
         string $taskId,
         Request $request,
         ProjectRepository $projectRepository,
@@ -152,7 +153,10 @@ final class ProjectsController extends AbstractController
 
             return $this->redirectToRoute(
                 'main.projects.workPackages',
-                ['slug' => $slug],
+                [
+                    'slug' => $slug,
+                    '_fragment' => 'work-package-' . $workPackageId,
+                ],
                 Response::HTTP_SEE_OTHER
             );
         }
@@ -167,7 +171,8 @@ final class ProjectsController extends AbstractController
 
         $packageTask = $packageTaskRepository->findOneForProject(
             $taskId,
-            $project
+            $project,
+            $workPackageId
         );
 
         if ($packageTask === null) {
@@ -184,7 +189,10 @@ final class ProjectsController extends AbstractController
 
             return $this->redirectToRoute(
                 'main.projects.workPackages',
-                ['slug' => $slug],
+                [
+                    'slug' => $slug,
+                    '_fragment' => 'work-package-' . $workPackageId,
+                ],
                 Response::HTTP_SEE_OTHER
             );
         }
@@ -192,6 +200,7 @@ final class ProjectsController extends AbstractController
         $result = $workPackageTaskEnrollmentHandler->handle(
             $project,
             $taskId,
+            $workPackageId,
             $profile
         );
 
@@ -202,7 +211,10 @@ final class ProjectsController extends AbstractController
 
         return $this->redirectToRoute(
             'main.projects.workPackages',
-            ['slug' => $slug],
+            [
+                    'slug' => $slug,
+                    '_fragment' => 'work-package-' . $workPackageId,
+                ],
             Response::HTTP_SEE_OTHER
         );
     }

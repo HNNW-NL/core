@@ -56,8 +56,9 @@
                             {% endif %}
                         {% elseif currentProfile %}
                             <form method="post"
-                                  action="{{ path('main.projects.workPackages.enrollTask', {
+                                  action="{{ path('main.projects.tasks.enroll', {
                                       slug: slug,
+                                      workPackageId: workPackage.id.toBase32(),
                                       taskId: packageTask.id.toBase32()
                                   }) }}">
 

@@ -33,17 +33,38 @@ class PackageTaskRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
-    public function findOneForProject(Ulid|string $taskId, Project $project): ?PackageTask
-    {
-        return $this->createQueryBuilder('packageTask')
+    public function findOneForProject(
+        Ulid|string $taskId,
+        Project $project,
+        Ulid|string|null $workPackageId = null,
+    ): ?PackageTask {
+        try {
+            $taskId = $taskId instanceof Ulid
+                ? $taskId
+                : Ulid::fromString($taskId);
+
+            if (is_string($workPackageId)) {
+                $workPackageId = Ulid::fromString($workPackageId);
+            }
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+
+        $qb = $this->createQueryBuilder('packageTask')
             ->innerJoin('packageTask.workPackage', 'workPackage')
             ->andWhere('packageTask.id = :taskId')
             ->andWhere('workPackage.project = :project')
+            ->andWhere('workPackage.deletedAt IS NULL')
             ->andWhere('packageTask.deletedAt IS NULL')
-            ->setParameter('taskId', $taskId)
-            ->setParameter('project', $project)
-            ->getQuery()
-            ->getOneOrNullResult();
+            ->setParameter('taskId', $taskId, 'ulid')
+            ->setParameter('project', $project);
+
+        if ($workPackageId !== null) {
+            $qb->andWhere('workPackage.id = :workPackageId')
+                ->setParameter('workPackageId', $workPackageId, 'ulid');
+        }
+
+        return $qb->getQuery()->getOneOrNullResult();
     }
 
     /**
@@ -61,8 +82,8 @@ class PackageTaskRepository extends ServiceEntityRepository
             ->andWhere('workPackage.deletedAt IS NULL')
             ->andWhere('packageTask.deletedAt IS NULL')
             ->setParameter('projectSlug', $projectSlug)
-            ->orderBy('workPackage.createdAt', 'ASC')
-            ->addOrderBy('packageTask.createdAt', 'ASC')
+            ->orderBy('workPackage.id', 'ASC')
+            ->addOrderBy('packageTask.id', 'ASC')
             ->getQuery()
             ->getResult();
     }
