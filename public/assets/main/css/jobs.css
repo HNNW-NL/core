@@ -1,0 +1,325 @@
+/* =========================================================
+   Jobs – overzicht (/jobs) en detail (/jobs/{slug})
+   ========================================================= */
+
+.jobs,
+.jobs *,
+.jobs *::before,
+.jobs *::after {
+    box-sizing: border-box;
+}
+
+.jobs {
+    --jobs-surface: var(--header-background, #1a1a1a);
+    --jobs-muted: var(--paragraph-grey, #9aa0a6);
+    --jobs-bg: var(--background, #111);
+    --jobs-accent: var(--hnnw-yellow-500, #f5c518);
+    --jobs-accent-hover: var(--hnnw-yellow-400, #f7d046);
+    --jobs-accent-active: var(--hnnw-yellow-300, #f9dc73);
+    --jobs-radius: 10px;
+    --jobs-gap: clamp(1rem, 2.5vw, 1.5rem);
+
+    width: min(100%, 75rem);
+    margin-inline: auto;
+    padding: var(--jobs-gap);
+}
+
+/* Lange woorden/urls mogen nooit de pagina breder maken */
+.jobs :is(h1, h2, h3, p, li, a, div) {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+/* ---------- Header ---------- */
+.jobs-header {
+    margin-bottom: var(--jobs-gap);
+}
+
+.jobs-header h1 {
+    font-size: clamp(1.6rem, 4vw, 2.25rem);
+    line-height: 1.2;
+    margin-bottom: .5em;
+}
+
+.jobs-intro {
+    color: var(--jobs-muted);
+    line-height: 1.5;
+}
+
+/* ---------- Zoek/filter (klaar voor als dit toegevoegd wordt) ---------- */
+.jobs-filters {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: .75rem;
+    margin-bottom: var(--jobs-gap);
+}
+
+.jobs-filters :is(input, select, button) {
+    width: 100%;
+    min-height: 44px;
+    padding: .55em 1em;
+    font: inherit;
+    font-size: 1rem; /* voorkomt inzoomen op iOS */
+}
+
+.jobs-filters :is(input, select, button):focus-visible {
+    outline: 2px solid var(--jobs-accent-active);
+    outline-offset: 3px;
+}
+
+@media (min-width: 600px) {
+    .jobs-filters { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (min-width: 992px) {
+    .jobs-filters { grid-template-columns: 2fr 1fr 1fr auto; }
+    .jobs-filters button { width: auto; }
+}
+
+/* ---------- Overzicht: kaartgrid ---------- */
+.jobs-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    gap: var(--jobs-gap);
+}
+
+.job-card {
+    position: relative; /* nodig voor de klikbare kaart hieronder */
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
+    background: var(--jobs-surface);
+    border: 1px solid transparent;
+    border-radius: var(--jobs-radius);
+    transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+.job-card:hover {
+    border-color: var(--jobs-accent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+}
+
+.job-card__title {
+    font-size: 1.15em;
+    line-height: 1.3;
+}
+
+.job-card__link {
+    color: inherit;
+    text-decoration: none;
+}
+
+/* Hele kaart klikbaar via de titellink (één tabstop per kaart) */
+.job-card__link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--jobs-radius);
+}
+
+.job-card__link:focus-visible {
+    outline: none;
+}
+
+.job-card__link:focus-visible::after {
+    outline: 2px solid var(--jobs-accent-active);
+    outline-offset: 3px;
+}
+
+.job-card:hover .job-card__link {
+    text-decoration: underline;
+}
+
+.job-card__org {
+    font-weight: 600;
+}
+
+.job-card__org,
+.job-card__meta li {
+    display: flex;
+    align-items: center;
+    gap: .5em;
+}
+
+.job-card__meta {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35em 1em;
+    color: var(--jobs-muted);
+    font-size: .9em;
+}
+
+.jobs-icon {
+    flex-shrink: 0;
+}
+
+.job-card__description {
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden; /* lange teksten netjes afkappen */
+}
+
+.job-card__actions {
+    margin-top: auto; /* actiebalk altijd onderaan, ook bij ongelijke kaarten */
+    padding-top: .5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1rem;
+}
+
+.job-card__more {
+    font-weight: 600;
+    color: var(--jobs-accent);
+    transition: transform .2s ease;
+}
+
+.job-card:hover .job-card__more {
+    transform: translateX(3px);
+}
+
+/* Solliciteer-link ligt boven de klikbare kaart */
+.job-card__apply {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: .55em 1.15em;
+    border: 1px solid var(--jobs-muted);
+    border-radius: 25px;
+    color: inherit;
+    text-decoration: none;
+    font-size: .9em;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    transition: background .2s ease, border-color .2s ease;
+}
+
+.job-card__apply:hover {
+    background: var(--jobs-bg);
+    border-color: var(--jobs-accent);
+}
+
+.job-card__apply:focus-visible {
+    outline: 2px solid var(--jobs-accent-active);
+    outline-offset: 3px;
+}
+
+/* ---------- Lege staat ---------- */
+.jobs-empty {
+    grid-column: 1 / -1;
+    padding: clamp(1.5rem, 6vw, 3rem) 1rem;
+    text-align: center;
+    background: var(--jobs-surface);
+    border: 1px dashed var(--jobs-muted);
+    border-radius: var(--jobs-radius);
+}
+
+.jobs-empty h2 {
+    font-size: 1.2em;
+    margin-bottom: .5em;
+}
+
+.jobs-empty p {
+    color: var(--jobs-muted);
+}
+
+/* ---------- Detailpagina ---------- */
+.jobs-detail {
+    width: min(100%, 55rem);
+    margin: var(--jobs-gap) auto;
+    padding: clamp(1rem, 4vw, 2.5rem);
+    background: var(--jobs-surface);
+    border-radius: var(--jobs-radius);
+}
+
+.jobs-detail h1 {
+    font-size: clamp(1.6rem, 4vw, 2.25rem);
+    line-height: 1.2;
+    margin-bottom: .4em;
+}
+
+.jobs-detail h2 {
+    font-size: 1.25em;
+    margin: 1.75em 0 .5em;
+}
+
+.jobs-detail__org {
+    font-weight: 600;
+    margin-bottom: .75em;
+}
+
+.jobs-detail__meta {
+    color: var(--jobs-muted);
+    line-height: 1.5;
+    margin-bottom: .35em;
+}
+
+.jobs-detail__text {
+    max-width: 70ch; /* leesbare regellengte bij lange teksten */
+    line-height: 1.65;
+}
+
+.jobs-detail__deadline {
+    margin-top: 1.75em;
+    font-weight: 600;
+}
+
+.jobs-detail__apply {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    margin-top: 1.5em;
+    padding: .65em 1.4em;
+    background: var(--jobs-accent);
+    border: 1px solid var(--jobs-accent);
+    border-radius: 25px;
+    color: var(--jobs-bg);
+    text-decoration: none;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    transition: background .2s ease, border-color .2s ease;
+}
+
+.jobs-detail__apply:hover {
+    background: var(--jobs-accent-hover);
+    border-color: var(--jobs-accent-hover);
+}
+
+.jobs-detail__apply:active {
+    background: var(--jobs-accent-active);
+}
+
+.jobs-detail__apply:focus-visible {
+    outline: 2px solid var(--jobs-accent-active);
+    outline-offset: 3px;
+}
+
+@media (max-width: 599px) {
+    .jobs-detail__apply,
+    .job-card__apply {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .job-card,
+    .job-card__more,
+    .job-card__apply,
+    .jobs-detail__apply {
+        transition: none;
+    }
+    .job-card:hover .job-card__more { transform: none; }
+}
