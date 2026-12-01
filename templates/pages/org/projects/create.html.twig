@@ -1,170 +1,130 @@
-
 {% extends 'layouts/org.base.html.twig' %}
 
-{# Page title meta tag #}
 {% block title %}Nieuw project aanmaken{% endblock %}
 
-{# CSS #}
 {% block stylesheets %}
     {{ parent() }}
     <link rel="stylesheet" href="{{ asset('assets/org/css/create-project.css') }}">
 {% endblock %}
 
-{# JavaScript #}
 {% block javascript %}
     <script src="{{ asset('assets/org/js/create-project.js') }}"></script>
 {% endblock %}
 
-{# Page content #}
 {% block body %}
+{% set values = formData|default({}) %}
+{% set errors = errors|default([]) %}
+{% set leaders = projectLeiders|default([]) %}
 
 <div class="project-create-container">
-
     <div class="project-create-header">
         <h2>Nieuw project aanmaken</h2>
         <p>Vul de projectgegevens in om een nieuw project aan te maken.</p>
     </div>
 
-    <form method="post" class="project-form">
+    {% if errors is not empty %}
+        <div class="form-errors" role="alert">
+            <p>Controleer de volgende gegevens:</p>
+            <ul>
+                {% for error in errors %}
+                    <li>{{ error }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
 
-    <input
-        type="hidden"
-        name="_token"
-        value="{{ csrf_token('org_create_project') }}"
-    >
+    <form method="post" class="project-form">
+        <input type="hidden" name="_token" value="{{ csrf_token('org_create_project') }}">
 
         {# Projectgegevens #}
         <section class="form-section">
-
             <h3>Projectgegevens</h3>
 
             <div class="form-group">
                 <label for="name">Titel *</label>
-                <input
-                    type="text"
-                    id="name"
-                    name="name"
-                    required
-                    placeholder="Bijvoorbeeld: Website vernieuwen"
-                >
-                <p id="title-counter">0 characters</p>
+                <input type="text" id="name" name="name" required maxlength="255"
+                       value="{{ values.name|default('') }}"
+                       placeholder="Bijvoorbeeld: Website vernieuwen">
+                <p id="title-counter">{{ values.name|default('')|length }} characters</p>
             </div>
 
             <div class="form-group">
                 <label for="summary">Samenvatting *</label>
-                <textarea
-                    id="summary"
-                    name="summary"
-                    required
-                    placeholder="Een korte samenvatting van het project..."
-                ></textarea>
-                <p id="summary-counter">0 characters</p>
+                <textarea id="summary" name="summary" required maxlength="500"
+                          placeholder="Een korte samenvatting van het project...">{{ values.summary|default('') }}</textarea>
+                <p id="summary-counter">{{ values.summary|default('')|length }} characters</p>
             </div>
 
             <div class="form-group">
                 <label for="description">Beschrijving *</label>
-                <textarea
-                    id="description"
-                    name="description"
-                    required
-                    placeholder="Beschrijf het project uitgebreid..."
-                ></textarea>
-                <p id="description-counter">0 characters</p>
+                <textarea id="description" name="description" required
+                          placeholder="Beschrijf het project uitgebreid...">{{ values.description|default('') }}</textarea>
+                <p id="description-counter">{{ values.description|default('')|length }} characters</p>
             </div>
 
             <div class="form-group">
                 <label for="project_leader">Projectleider *</label>
-                <select
-                    id="project_leader"
-                    name="project_leader"
-                    required
-                >
-                    <option value="" selected disabled>
+                <select id="project_leader" name="project_leader" required>
+                    <option value="" disabled{% if values.project_leader|default('') not in leaders|map(leader => leader.id) %} selected{% endif %}>
                         Selecteer een projectleider
                     </option>
-
-                    {% for leader in projectLeiders|default([]) %}
-                        <option value="{{ leader.id }}">
+                    {% for leader in leaders %}
+                        <option value="{{ leader.id }}"{% if values.project_leader|default('') == leader.id %} selected{% endif %}>
                             {{ leader.name }}
                         </option>
                     {% endfor %}
                 </select>
+                {% if leaders is empty %}
+                    <p role="status">Er zijn geen geschikte projectleiders beschikbaar binnen deze organisatie.</p>
+                {% endif %}
             </div>
-
         </section>
 
         <hr>
 
         {# Aanvullende informatie #}
         <section class="form-section">
-
             <h3>Aanvullende informatie</h3>
 
             <div class="form-group">
                 <label for="skills">Benodigde skills</label>
-                <input
-                    type="text"
-                    id="skills"
-                    name="skills"
-                    placeholder="Bijvoorbeeld: PHP, Symfony, HTML"
-                >
+                <input type="text" id="skills" name="skills"
+                       value="{{ values.skills|default('') }}"
+                       placeholder="Bijvoorbeeld: PHP, Symfony, HTML">
             </div>
 
             <div class="form-group">
                 <label for="location">Locatie</label>
-                <input
-                    type="text"
-                    id="location"
-                    name="location"
-                    placeholder="Bijvoorbeeld: Rotterdam"
-                >
+                <input type="text" id="location" name="location"
+                       value="{{ values.location|default('') }}"
+                       placeholder="Bijvoorbeeld: Rotterdam">
             </div>
 
             <div class="form-checkbox">
-                <input
-                    type="checkbox"
-                    id="is_online"
-                    name="is_online"
-                    value="1"
-                >
-                <label for="is_online">
-                    Dit project kan online worden uitgevoerd
-                </label>
+                <input type="checkbox" id="is_online" name="is_online" value="1"{% if values.is_online|default(false) %} checked{% endif %}>
+                <label for="is_online">Dit project kan online worden uitgevoerd</label>
             </div>
 
             <div class="form-date-row">
-
                 <div class="form-group">
-                    <label for="start_date">Startdatum</label>
-                    <input
-                        type="date"
-                        id="start_date"
-                        name="start_date"
-                    >
+                    <label for="start_date">Startdatum *</label>
+                    <input type="date" id="start_date" name="start_date" required
+                           value="{{ values.start_date|default('') }}">
                 </div>
 
                 <div class="form-group">
                     <label for="end_date">Einddatum</label>
-                    <input
-                        type="date"
-                        id="end_date"
-                        name="end_date"
-                    >
+                    <input type="date" id="end_date" name="end_date"
+                           value="{{ values.end_date|default('') }}">
                 </div>
-
             </div>
-
         </section>
 
-        {# Project opslaan #}
         <div class="form-actions">
-            <button type="submit" id="submit-btn">
+            <button type="submit" id="submit-btn"{% if leaders is empty %} disabled{% endif %}>
                 Project opslaan
             </button>
         </div>
-
     </form>
-
 </div>
-
 {% endblock %}

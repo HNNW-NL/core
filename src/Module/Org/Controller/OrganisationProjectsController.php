@@ -11,6 +11,7 @@ use App\Module\Org\Service\StaffOrganisationContext;
 use App\Entity\Project\Project;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use App\Module\Org\Service\ProjectLeaderProvider;
 use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler;
 use App\Module\Org\Handler\GetOrgProjectWorkPackagesHandler;
 use App\Module\Main\Service\CurrentProfileProvider;
@@ -69,10 +70,11 @@ final class OrganisationProjectsController extends AbstractController
         ]);
     }
 
-     #[Route('/projects/create', name: 'createProject', methods: ['GET'])]
+    #[Route('/projects/create', name: 'createProject', methods: ['GET'])]
     public function createProject(
         Request $request,
         EntityManagerInterface $entityManager,
+        ProjectLeaderProvider $projectLeaderProvider,
     ): Response {
         $organisationId = StaffOrganisationContext::requestedId($request);
 
@@ -98,8 +100,18 @@ final class OrganisationProjectsController extends AbstractController
             $organisation,
         );
 
+        $projectLeiders = [];
+
+        foreach ($projectLeaderProvider->findEligibleLeaders($organisation) as $account) {
+            $projectLeiders[] = [
+                'id' => $account->getId()->toBase32(),
+                'name' => $account->getUsername(),
+            ];
+        }
+
         return $this->render('pages/org/projects/create.html.twig', [
             'organisationId' => $organisationId,
+            'projectLeiders' => $projectLeiders,
         ]);
     }
 
