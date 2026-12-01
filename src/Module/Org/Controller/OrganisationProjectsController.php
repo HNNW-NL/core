@@ -3,6 +3,9 @@
 namespace App\Module\Org\Controller;
 
 use App\Entity\Project\Project;
+use App\Module\Org\Handler\GetOrgProjectWorkPackagesHandler;
+use App\Module\Org\Handler\ManageProjectWorkPackagesHandler;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler;
@@ -10,6 +13,7 @@ use App\Module\Main\Service\CurrentProfileProvider;
 use App\Module\Main\Handler\ChangeWorkPackageStatusHandler;
 use App\Module\Main\DTO\ChangeWorkPackageStatusDTO;
 use App\Repository\Project\ProjectRepository;
+use App\Repository\Project\ProjectParticipantRepository;
 use App\Security\Voter\ProjectVoter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
@@ -65,13 +69,36 @@ final class OrganisationProjectsController extends AbstractController
     public function modifyProjectParticipants(
         string $id,
         ProjectRepository $projectRepository,
+        ProjectParticipantRepository $participantRepository,
+        ProjectParticipantUpdateRoleHandler $applicationHandler,
     ): Response {
-        $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
+        $project = $this->getProjectAndCheckEditAccess(
+            $id,
+            $projectRepository
+        );
 
-        return $this->render('pages/org/projects/modify-participants.html.twig', [
-            'id' => $id,
-            'project' => $project,
-        ]);
+        $applications = $participantRepository
+            ->findApplicationsForProject($project);
+
+        $pendingApplicationIds = [];
+
+        foreach ($applications as $application) {
+            if ($applicationHandler->isPending($application)) {
+                $pendingApplicationIds[] = $application->getId()->toBase32();
+            }
+        }
+
+        return $this->render(
+            'pages/org/projects/modify-participants.html.twig',
+            [
+                'id' => $id,
+                'project' => $project,
+                'applications' => $applications,
+                'pending_application_ids' => $pendingApplicationIds,
+                'reject_reason_max_length' =>
+                    ProjectParticipantUpdateRoleHandler::REJECT_REASON_MAX_LENGTH,
+            ]
+        );
     }
 
     #[Route('/projects/modify/{id}/participants/invite', name: 'modifyProject.inviteParticipants', methods: ['GET'])]
@@ -126,16 +153,36 @@ final class OrganisationProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/projects/modify/{id}/work-packages', name: 'modifyProject.workPackages', methods: ['GET'])]
+    #[Route('/projects/modify/{id}/work-packages', name: 'modifyProject.workPackages', methods: ['GET', 'POST'])]
     public function modifyProjectWorkPackages(
         string $id,
         ProjectRepository $projectRepository,
+        Request $request,
+        GetOrgProjectWorkPackagesHandler $overview,
+        ManageProjectWorkPackagesHandler $handler,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
 
-        return $this->render('pages/org/projects/modify-work-packages.html.twig', [
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('org_work_packages_' . $id, $request->request->getString('_token'))) {
+                throw $this->createAccessDeniedException('Ongeldig veiligheidstoken.');
+            }
+            try {
+                $handler->handle($project, $request->request);
+                $this->addFlash('success', 'Je wijzigingen zijn opgeslagen.');
+            } catch (\InvalidArgumentException $exception) {
+                $this->addFlash('error', $exception->getMessage());
+            } catch (UniqueConstraintViolationException) {
+                $this->addFlash('error', 'Deze slug is inmiddels in gebruik. Probeer een andere slug.');
+            }
+            return $this->redirectToRoute('org.modifyProject.workPackages', ['id' => $id], Response::HTTP_SEE_OTHER);
+        }
+
+        return $this->render('pages/org/projects/modify-work-packages.html.twig', $overview->handle($id) + [
             'id' => $id,
             'project' => $project,
+            'projectTitle' => $project->getTitle(),
+            'projectMemberCount' => $project->getParticipants()->count(),
         ]);
     }
 

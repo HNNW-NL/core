@@ -2,7 +2,8 @@
 
 namespace App\Module\Admin\Handler;
 
-use App\Module\Admin\Service\WorkPackageCrudService;
+use App\Entity\Project\Project;
+use App\Module\Main\Service\WorkPackageCrudService;
 
 class DeleteWorkPackageHandler
 {
@@ -11,8 +12,8 @@ class DeleteWorkPackageHandler
     ) {
     }
 
-    public function handle(string $workPackageId): void
+    public function handle(string $workPackageId, ?Project $project = null): void
     {
-        $this->workPackageCrudService->delete($workPackageId);
+        $this->workPackageCrudService->delete($workPackageId, $project);
     }
 }

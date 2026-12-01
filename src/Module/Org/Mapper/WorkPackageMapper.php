@@ -15,7 +15,7 @@ class WorkPackageMapper
         $statusName = $this->getStatusName($workPackage);
 
         return [
-            'id' => $workPackage->getId()->toRfc4122(),
+            'id' => (string) $workPackage->getId(),
             'title' => $workPackage->getTitle() ?? 'Zonder titel',
             'slug' => $workPackage->getSlug(),
             'description' => $workPackage->getDescription(),
@@ -95,6 +95,7 @@ class WorkPackageMapper
                 'status' => $statusName,
                 'statusClass' => $this->getTaskStatusClass($statusName),
                 'assignedName' => $assignedName,
+                'assignedProfileId' => $assignedProfile?->getId()->toRfc4122(),
                 'assignedInitials' => $this->getInitials($assignedName),
                 'isCompleted' => $this->isCompletedStatus($statusName),
             ];
