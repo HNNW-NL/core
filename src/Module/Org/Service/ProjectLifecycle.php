@@ -195,10 +195,10 @@ final class ProjectLifecycle
             ->from(ProjectApplication::class, 'application')
             ->leftJoin('application.status', 'applicationStatus')
             ->where('application.project = :project AND application.deletedAt IS NULL')
-            ->andWhere('applicationStatus.id IS NULL OR applicationStatus.scope IS NULL OR LOWER(applicationStatus.scope) <> :applicationScope OR applicationStatus.name IS NULL OR LOWER(applicationStatus.name) NOT IN (:reviewed)')
+            ->andWhere('applicationStatus.id IS NULL OR applicationStatus.scope IS NULL OR LOWER(applicationStatus.scope) <> :applicationScope OR applicationStatus.name IS NULL OR LOWER(applicationStatus.name) NOT IN (:terminalStatuses)')
             ->setParameter('project', $project)
             ->setParameter('applicationScope', strtolower(ProjectApplicationWorkflow::APPLICATION_SCOPE))
-            ->setParameter('reviewed', [...ProjectApplicationWorkflow::ACCEPTED_NAMES, ...ProjectApplicationWorkflow::REJECTED_NAMES])
+            ->setParameter('terminalStatuses', ProjectApplicationWorkflow::TERMINAL_NAMES)
             ->getQuery()
             ->getSingleScalarResult();
         if ((int) $pendingApplications > 0) {
