@@ -33,25 +33,22 @@
             {% endfor %}
         {% endfor %}
 
-        <form action="{{ path('account.availability') }}" method="POST" id="availability-schedule-form">
-            <input type="hidden" name="_token" value="{{ csrf_token('account_availability') }}">
+        {{ form_start(form, {
+            attr: {id: 'availability-schedule-form'}
+        }) }}
+            {{ form_errors(form) }}
+            {{ form_errors(form.daysConfig) }}
 
             <div class="form-group">
-                <label for="availability-start-date">Geldig vanaf</label>
-                <input type="date"
-                       id="availability-start-date"
-                       name="start_date"
-                       value="{{ 'now'|date('Y-m-d') }}"
-                       required>
+                {{ form_label(form.startDate, 'Geldig vanaf') }}
+                {{ form_widget(form.startDate) }}
+                {{ form_errors(form.startDate) }}
             </div>
 
             <div class="form-group">
-                <label for="availability-end-date">
-                    Geldig tot (optioneel)
-                </label>
-                <input type="date"
-                       id="availability-end-date"
-                       name="end_date">
+                {{ form_label(form.endDate, 'Geldig tot (optioneel)') }}
+                {{ form_widget(form.endDate) }}
+                {{ form_errors(form.endDate) }}
             </div>
 
             {# WEEKELIJKSE DIENSTREGELING CONTAINER #}
@@ -62,11 +59,17 @@
 
                 <div class="availability-days-list">
                     {% for key, day in defaultSchedule %}
+                        {% set dayForm = form.daysConfig[key] %}
                         <div class="day-row" data-day="{{ key }}">
 
                             <div class="day-meta">
                                 <label class="switch">
-                                    <input type="checkbox" name="days_config[{{ key }}][enabled]" class="day-toggle" value="1" {% if day.enabled %}checked{% endif %}>
+                                    {{ form_widget(dayForm.enabled, {
+                                        attr: {
+                                            class: 'day-toggle',
+                                            'aria-label': day.name
+                                        }
+                                    }) }}
                                     <span class="slider"></span>
                                 </label>
                                 <span class="day-name">
@@ -82,10 +85,14 @@
 
                             <div class="time-controls-container">
                                 <div class="time-inputs">
-                                    <input type="time" name="days_config[{{ key }}][start]" value="{{ day.start }}">
+                                    {{ form_widget(dayForm.start) }}
                                     <span>-</span>
-                                    <input type="time" name="days_config[{{ key }}][end]" value="{{ day.end }}">
+                                    {{ form_widget(dayForm.end) }}
                                 </div>
+                                {{ form_errors(dayForm) }}
+                                {{ form_errors(dayForm.enabled) }}
+                                {{ form_errors(dayForm.start) }}
+                                {{ form_errors(dayForm.end) }}
                                 <div class="unavailable-text">
                                     Niet beschikbaar op {% if day.name == 'Monday' %}maandag{% elseif day.name == 'Tuesday' %}dinsdag{% elseif day.name == 'Wednesday' %}woensdag{% elseif day.name == 'Thursday' %}donderdag{% elseif day.name == 'Friday' %}vrijdag{% elseif day.name == 'Saturday' %}zaterdag{% elseif day.name == 'Sunday' %}zondag{% endif %}
                                 </div>
@@ -98,7 +105,7 @@
             <div class="form-actions-container">
                 <button type="submit" class="btn-primary">Schema Opslaan</button>
             </div>
-        </form>
+        {{ form_end(form) }}
 
         {# HISTORIE OVERZICHT #}
         <div class="availability-container history-container">

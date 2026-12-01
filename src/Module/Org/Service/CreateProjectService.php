@@ -21,6 +21,7 @@ final class CreateProjectService
         private readonly SluggerInterface $slugger,
         private readonly ProjectLifecycle $lifecycle,
         private readonly ProjectLeadEligibility $leadEligibility,
+        private readonly \Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface $authorization,
     ) {}
 
     /** @return array<string, Account> */
@@ -29,8 +30,22 @@ final class CreateProjectService
         return $this->leadEligibility->projectLeads($organisation);
     }
 
-    public function create(Organisation $organisation, array $input): Project
+    public function create(Organisation|\App\Module\Org\DTO\CreateProjectDTO $organisation, array|Account $input): Project
     {
+        if ($organisation instanceof \App\Module\Org\DTO\CreateProjectDTO) {
+            $dto = $organisation;
+            $account = $input;
+            if (!$account instanceof Account || $dto->ownerOrganisation === null) {
+                throw new \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException();
+            }
+            $organisation = $dto->ownerOrganisation;
+            $input = ['name' => $dto->name, 'summary' => $dto->summary, 'description' => $dto->description,
+                'capacity' => (string) $dto->capacity, 'visibility' => $dto->visibility,
+                'project_lead' => (string) $account->getId(), 'remote_possible' => '1'];
+        }
+        if ($organisation->getDeletedAt() !== null || !$this->authorization->isGranted(\App\Security\Permission::ORG_MANAGE_PROJECTS->name, $organisation)) {
+            throw new \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException();
+        }
         $title = self::text($input, 'name');
         $summary = self::text($input, 'summary');
         $description = self::text($input, 'description');

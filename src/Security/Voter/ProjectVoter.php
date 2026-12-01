@@ -14,6 +14,7 @@ use Symfony\Component\Security\Core\Authorization\Voter\Voter;
 class ProjectVoter extends Voter
 {
     public const VIEW = 'PROJECT_VIEW';
+    public const VIEW_PARTICIPANTS = 'PROJECT_VIEW_PARTICIPANTS';
     public const EDIT = 'PROJECT_EDIT';
     public const DELETE = 'PROJECT_DELETE';
 
@@ -27,6 +28,7 @@ class ProjectVoter extends Voter
         return $subject instanceof Project
             && in_array($attribute, [
                 self::VIEW,
+                self::VIEW_PARTICIPANTS,
                 self::EDIT,
                 self::DELETE,
             ], true);
@@ -85,6 +87,9 @@ class ProjectVoter extends Voter
 
         return match ($attribute) {
             self::VIEW =>
+                ProjectPermission::VIEW->in($mask),
+
+            self::VIEW_PARTICIPANTS =>
                 ProjectPermission::VIEW->in($mask),
 
             self::EDIT =>

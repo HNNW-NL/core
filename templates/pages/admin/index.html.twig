@@ -79,11 +79,13 @@
                 </li>
             {% endif %}
 
-            <li>
-                <a class="admin-dashboard-card" href="{{ path('admin.notifications') }}">
-                    Meldingen <small>Beheer in ontwikkeling</small>
-                </a>
-            </li>
+            {% if is_granted('ADMIN_MANAGE_ACCOUNTS') %}
+                <li>
+                    <a class="admin-dashboard-card" href="{{ path('admin.notifications') }}">
+                        Meldingen
+                    </a>
+                </li>
+            {% endif %}
 
             {% if is_granted('ADMIN_MANAGE_SETTINGS') %}
                 <li>

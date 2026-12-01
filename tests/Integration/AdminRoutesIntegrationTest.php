@@ -82,7 +82,7 @@ final class AdminRoutesIntegrationTest extends WebTestCase
             'admin.api.logs.audit' => [Permission::ADMIN_VIEW_LOGS, []],
             'admin.statuses' => [Permission::ADMIN_MANAGE_SETTINGS, []],
             'admin.settings' => [Permission::ADMIN_MANAGE_SETTINGS, []],
-            'admin.notifications' => [Permission::ADMIN_VIEW_DASHBOARD, []],
+            'admin.notifications' => [Permission::ADMIN_VIEW_DASHBOARD->value | Permission::ADMIN_MANAGE_ACCOUNTS->value, []],
             'admin.social.manageStaff' => [Permission::ADMIN_MANAGE_STAFF, []],
             'admin.events.home' => [Permission::ADMIN_VIEW_DASHBOARD, []],
             'admin.events.create' => [Permission::ADMIN_VIEW_DASHBOARD, []],
@@ -108,7 +108,7 @@ final class AdminRoutesIntegrationTest extends WebTestCase
         }
         foreach ($routes as $name => [$permission, $parameters]) {
             $em = self::getContainer()->get(EntityManagerInterface::class);
-            $em->find(AdminRole::class, $role->getId())->setPermissionsMask($permission->value);
+            $em->find(AdminRole::class, $role->getId())->setPermissionsMask($permission instanceof Permission ? $permission->value : $permission);
             $em->flush();
             $client->loginUser($em->find(Account::class, $administrator->getId()));
             $client->request('GET', $router->generate($name, $parameters));

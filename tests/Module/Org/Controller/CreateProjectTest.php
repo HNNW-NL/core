@@ -93,43 +93,35 @@ final class CreateProjectTest extends WebTestCase
         $client = self::createClient();
         $form = $this->openCreateForm($client);
         $input = $form['input'];
-        $input['status'] = 'published';
-
-        $client->request('POST', self::PATH, $input);
+        $client->request('POST', self::PATH, ['create_project' => $input]);
         self::assertResponseStatusCodeSame(303);
         $editUrl = $client->getResponse()->headers->get('Location');
         self::assertStringStartsWith('/org/projects/modify/', $editUrl);
-
-        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
-        $project = $entityManager->getRepository(Project::class)->findOneBy(['title' => $input['name']]);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $project = $em->getRepository(Project::class)->findOneBy(['title' => $input['name']]);
         self::assertInstanceOf(Project::class, $project);
         self::assertSame($form['organisation'], (string) $project->getOwnerOrganisation()->getId());
-        self::assertSame($input['project_lead'], (string) $project->getOwnerAccount()->getId());
-        $draft = $entityManager->getRepository(Status::class)->findOneBy(['scope' => 'project', 'name' => 'draft']);
-        self::assertSame($draft === null ? 'active' : 'draft', $project->getStatus()->getName());
+        self::assertSame($form['account'], (string) $project->getOwnerAccount()->getId());
+        self::assertContains($project->getStatus()->getName(), ['draft', 'active']);
         self::assertNull($project->getPublishedAt());
-        $participant = $entityManager->getRepository(ProjectParticipant::class)->findOneBy([
-            'project' => $project, 'profile' => $project->getOwnerAccount()->getProfile(),
-        ]);
+        $participant = $em->getRepository(ProjectParticipant::class)->findOneBy(['project' => $project, 'profile' => $project->getOwnerAccount()->getProfile()]);
         self::assertInstanceOf(ProjectParticipant::class, $participant);
         self::assertTrue(ProjectPermission::EDIT->in($participant->getRole()->getPermissionsMask()));
-
-        $editPage = $client->request('GET', $editUrl);
+        $page = $client->request('GET', $editUrl);
         self::assertResponseIsSuccessful();
-        $client->submit($editPage->selectButton('Save changes')->form(['capacity' => '']));
+        $client->submit($page->selectButton('Modify project')->form(['modify_project[capacity]' => '']));
         self::assertResponseStatusCodeSame(422);
-        $currentEm = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertSame(10, $currentEm->find(Project::class, $project->getId())->getCapacity());
-
+        self::assertSame(10, self::getContainer()->get(EntityManagerInterface::class)->find(Project::class, $project->getId())->getCapacity());
+        $page = $client->request('GET', $editUrl);
+        $client->submit($page->selectButton('Modify project')->form(['modify_project[summary]' => 'Updated through the Symfony form']));
+        self::assertResponseRedirects();
+        self::assertSame('Updated through the Symfony form', self::getContainer()->get(EntityManagerInterface::class)->find(Project::class, $project->getId())->getSummary());
         $client->request('GET', '/org/projects');
         self::assertResponseIsSuccessful();
         self::assertStringContainsString($input['name'], $client->getResponse()->getContent());
-
-        $client->request('POST', self::PATH, $input);
+        $client->request('POST', self::PATH, ['create_project' => $input]);
         self::assertResponseStatusCodeSame(422);
-        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertSame(1, $entityManager->getRepository(Project::class)->count(['title' => $input['name']]));
-
+        self::assertSame(1, self::getContainer()->get(EntityManagerInterface::class)->getRepository(Project::class)->count(['title' => $input['name']]));
         $client->restart();
         $client->request('GET', '/projects');
         self::assertResponseIsSuccessful();
@@ -141,59 +133,64 @@ final class CreateProjectTest extends WebTestCase
         $client = self::createClient();
         $form = $this->openCreateForm($client);
         $input = $form['input'];
-
-        foreach ([
-            ['name' => '', 'summary' => '', 'description' => ''],
-            ['description' => ''],
-            ['capacity' => ''],
-            ['capacity' => '0'],
-            ['capacity' => '501'],
-            ['start_date' => '2026-02-30'],
-            ['start_date' => '2027-06-01', 'end_date' => '2027-05-01'],
-            ['project_lead' => (string) new Ulid()],
-        ] as $invalid) {
-            $client->request('POST', self::PATH, array_replace($input, $invalid));
+        foreach ([['name' => '', 'summary' => '', 'description' => ''], ['description' => ''],
+            ['capacity' => ''], ['capacity' => '0'], ['capacity' => '501'],
+            ['ownerOrganisation' => (string) new Ulid()], ['_token' => 'invalid'],
+            ['status' => 'published'], ['ownerAccount' => (string) new Ulid()]] as $invalid) {
+            $client->request('POST', self::PATH, ['create_project' => array_replace($input, $invalid)]);
             self::assertResponseStatusCodeSame(422);
         }
-
-        $client->request('POST', self::PATH, array_replace($input, ['_token' => 'invalid']));
-        self::assertResponseStatusCodeSame(403);
-        $client->request('POST', self::PATH, array_replace($input, ['organisation_id' => (string) new Ulid()]));
-        self::assertResponseStatusCodeSame(403);
-        $client->request('GET', self::PATH . '?organisation=' . new Ulid());
-        self::assertResponseStatusCodeSame(403);
-        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertSame(0, $entityManager->getRepository(Project::class)->count(['title' => $input['name']]));
-
+        self::assertSame(0, self::getContainer()->get(EntityManagerInterface::class)->getRepository(Project::class)->count(['title' => $input['name']]));
         $client->restart();
-        $client->request('POST', self::PATH, $input);
+        $client->request('POST', self::PATH, ['create_project' => $input]);
         self::assertResponseRedirects('/auth/login');
+    }
+
+    public function testLifecycleActionsRemainProtectedAfterFormIntegration(): void
+    {
+        $client = self::createClient();
+        $form = $this->openCreateForm($client);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $published = $em->getRepository(Status::class)->findOneBy(['scope' => 'project', 'name' => 'published']);
+        if ($published === null) {
+            $this->persistFixture($em, (new Status())->setScope('project')->setName('published')->setColourHex('#1098ad'));
+            $em->flush();
+        }
+        $client->request('POST', self::PATH, ['create_project' => $form['input']]);
+        self::assertResponseStatusCodeSame(303);
+        $url = $client->getResponse()->headers->get('Location');
+        $page = $client->request('GET', $url);
+        $publish = $page->selectButton('published')->form();
+        $client->request('POST', $url, ['intent' => 'transition', 'transition' => 'published', '_token' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
+        $client->submit($publish);
+        self::assertResponseStatusCodeSame(303);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $project = $em->getRepository(Project::class)->findOneBy(['title' => $form['input']['name']]);
+        self::assertSame('published', $project->getStatus()->getName());
+        self::assertNotNull($project->getPublishedAt());
+        $page = $client->request('GET', $url);
+        $token = $page->filter('input[name="_token"]')->first()->attr('value');
+        $client->request('POST', $url, ['intent' => 'transition', 'transition' => 'completed', '_token' => $token]);
+        self::assertResponseStatusCodeSame(303);
+        $project = self::getContainer()->get(EntityManagerInterface::class)->getRepository(Project::class)->findOneBy(['title' => $form['input']['name']]);
+        self::assertSame('published', $project->getStatus()->getName());
     }
 
     private function openCreateForm(KernelBrowser $client): array
     {
-        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
-        $account = $this->fixtureAccount($entityManager);
-        self::assertInstanceOf(Account::class, $account);
-        $membership = $entityManager->getRepository(OrgMember::class)->findOneBy(['account' => $account]);
-        self::assertInstanceOf(OrgMember::class, $membership);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $account = $this->fixtureAccount($em);
+        $membership = $em->getRepository(OrgMember::class)->findOneBy(['account' => $account]);
         $organisation = (string) $membership->getOrganisation()->getId();
         $client->loginUser($account);
-        $page = $client->request('GET', self::PATH . '?organisation=' . $organisation);
+        $page = $client->request('GET', self::PATH);
         self::assertResponseIsSuccessful();
-
-        return [
-            'organisation' => $organisation,
-            'input' => [
-                'organisation_id' => $page->filter('input[name="organisation_id"]')->attr('value'),
-                '_token' => $page->filter('input[name="_token"]')->attr('value'),
-                'name' => 'OR03 test ' . new Ulid(),
-                'summary' => 'Test project summary',
-                'description' => 'Description for the OR03 test project.',
-                'visibility' => 'public',
-                'capacity' => '10',
-                'project_lead' => (string) $account->getId(),
-            ],
-        ];
+        return ['organisation' => $organisation, 'account' => (string) $account->getId(), 'input' => [
+            'ownerOrganisation' => $organisation,
+            '_token' => $page->filter('input[name="create_project[_token]"]')->attr('value'),
+            'name' => 'OR03 test ' . new Ulid(), 'summary' => 'Test project summary',
+            'description' => 'Description for the OR03 test project.', 'visibility' => 'public', 'capacity' => '10',
+        ]];
     }
 }

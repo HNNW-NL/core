@@ -104,7 +104,7 @@ final class AdminHomeTest extends WebTestCase
         $client->request('GET', '/admin');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('nav a[href="/admin/notifications"]');
+        self::assertSelectorNotExists('nav a[href="/admin/notifications"]');
         self::assertSelectorExists('nav a[href="/admin/events"]');
         foreach (['accounts', 'organisations', 'logs', 'statuses', 'settings', 'social/manage-staff'] as $path) {
             self::assertSelectorNotExists(sprintf('nav a[href="/admin/%s"]', $path));

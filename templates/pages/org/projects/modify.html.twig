@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block javascript %}
-<script src="{{ asset('assets/org/js/modify-project.js') }}"></script>
+<script src="{{ asset('assets/org/js/modify-project.js') }}?v=20260630-1"></script>
 {% endblock %}
 
 {# Page content #}
@@ -46,83 +46,43 @@
             {% endif %}
 
             {% if project %}
-                <form data-modify-project-form method="post" action="{{ path('org.modifyProject', {id: id}) }}">
-                    <input type="hidden" name="_token" value="{{ csrf_token('org_modify_project_' ~ id) }}">
-                    <input type="hidden" name="intent" value="modify">
-                    <input type="hidden" name="last_modified" value="{{ project.lastModified|date('c') }}">
+                {# This one form handles both edit and delete actions; the button value tells the backend which path to take. #}
+                {{ form_start(form, {
+                    attr: {id: 'modifyProjectForm', 'data-modify-project-form': ''}
+                }) }}
+                    {{ form_errors(form) }}
+
                     <fieldset class="modify-fields" aria-label="Project details">
-                            <legend>Project details</legend>
-                            <div>
-                                <label for="name">Project title</label>
-                                <input type="text" id="name" name="title" placeholder="Project title" required maxlength="{{ titleMaxLength }}" autocomplete="off" aria-describedby="nameHelp" value="{{ project.title|default('') }}">
-                                <p id="nameHelp" class="field-help">Use a clear title (max {{ titleMaxLength }} characters).</p>
-                            </div>
-                            <div>
-                                <label for="summary">Summary</label>
-                                <textarea id="summary" name="summary" rows="3" placeholder="Short project summary" required maxlength="{{ summaryMaxLength }}" autocomplete="off" spellcheck="true" aria-describedby="summaryHelp">{{ project.summary|default('') }}</textarea>
-                                <p id="summaryHelp" class="field-help">Short overview between {{ summaryMinLength }} and {{ summaryMaxLength }} characters.</p>
-                            </div>
-                            <div>
-                                <label for="description">Description</label>
-                                <textarea id="description" name="description" rows="5" placeholder="Describe the project in detail" required maxlength="{{ descriptionMaxLength }}" autocomplete="off" spellcheck="true" aria-describedby="descriptionHelp">{{ project.description|default('') }}</textarea>
-                                <p id="descriptionHelp" class="field-help">Detailed project description between {{ descriptionMinLength }} and {{ descriptionMaxLength }} characters.</p>
-                            </div>
-                            <div>
-                                <label for="visibility">Visibility</label>
-                                {% set currentVisibility = project.visibility|default('public') %}
-                                {# TODO: Remove fallback once visibilityOptions is always provided by backend/DB source. #}
-                                {% set visibilityOptions = visibilityOptions|default([
-                                    { value: 'public', label: 'Public' },
-                                    { value: 'private', label: 'Private' },
-                                    { value: 'unlisted', label: 'Unlisted' }
-                                ]) %}
-                                <select id="visibility" name="visibility" required>
-                                    {% for option in visibilityOptions %}
-                                        <option value="{{ option.value }}" {% if currentVisibility == option.value %}selected{% endif %}>{{ option.label }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div>
-                                <label for="startDate">Start date</label>
-                                <input type="date" id="startDate" name="startDate" required aria-describedby="startDateHelp" value="{{ project.startDate|date('Y-m-d') }}">
-                                <p id="startDateHelp" class="field-help">Enter the project start date.</p>
-                            </div>
-                            <div>
-                                <label for="endDate">End date</label>
-                                <input type="date" id="endDate" name="endDate" aria-describedby="endDateHelp" value="{{ project.endDate ? project.endDate|date('Y-m-d') : '' }}">
-                                <p id="endDateHelp" class="field-help">Must be on or after start date.</p>
-                            </div>
-                            <div>
-                                <label for="capacity">Capacity</label>
-                                <input type="number" id="capacity" name="capacity" min="{{ capacityMin }}" max="{{ capacityMax }}" required step="1" inputmode="numeric" placeholder="Max participants" aria-describedby="capacityHelp" value="{{ project.capacity is not null ? project.capacity : '' }}">
-                                <p id="capacityHelp" class="field-help">Enter a whole number from {{ capacityMin }} to {{ capacityMax }}.</p>
-                            </div>
+                        <legend>Project details</legend>
+
+                        {{ form_row(form.title) }}
+                        {{ form_row(form.summary) }}
+                        {{ form_row(form.description) }}
+                        {{ form_row(form.visibility) }}
+                        {{ form_row(form.startDate) }}
+                        {{ form_row(form.endDate) }}
+                        {{ form_row(form.capacity) }}
+                        {{ form_row(form.status) }}
                     </fieldset>
-                    <button type="submit">Save changes</button>
-                </form>
-                {% if canDelete %}
-                    <button type="button" class="button-danger" data-open-project-delete>Delete project</button>
-                    <dialog id="projectDeleteDialog" class="delete-dialog" aria-labelledby="projectDeleteTitle">
-                        <form method="post" action="{{ path('org.modifyProject', {id: id}) }}">
-                            <h2 id="projectDeleteTitle">Confirm project deletion</h2>
-                            <p>Deleting <strong>{{ project.title }}</strong> removes it from the project lists.</p>
-                            <input type="hidden" name="_token" value="{{ csrf_token('org_modify_project_' ~ id) }}">
-                            <label for="projectDeleteConfirmation">Type DELETE to confirm</label>
-                            <input id="projectDeleteConfirmation" name="delete_confirmation" required pattern="DELETE" autocomplete="off">
-                            <button type="button" data-close-project-delete>Cancel</button>
-                            <button type="submit" name="intent" value="delete" class="button-danger">Delete project</button>
-                        </form>
-                    </dialog>
-                {% endif %}
-                <p>Status: {{ project.status.name }}</p>
-                {% if transitions %}
-                    {% set labels = { published: 'Publish', withdrawn: 'Withdraw publication', applications_closed: 'Close applications', completed: 'Complete', archived: 'Archive' } %}
-                    <form method="post" action="{{ path('org.modifyProject', {id: id}) }}">
+
+                    <div class="button-row">
+                        <div class="button-cell">
+                            <button type="submit">Modify project</button>
+                        </div>
+                    </div>
+                {{ form_end(form) }}
+                {% for target in transitions %}
+                    <form method="post">
                         <input type="hidden" name="_token" value="{{ csrf_token('org_modify_project_' ~ id) }}">
                         <input type="hidden" name="intent" value="transition">
-                        {% for transition in transitions %}
-                            <button type="submit" name="transition" value="{{ transition }}">{{ labels[transition] }}</button>
-                        {% endfor %}
+                        <button type="submit" name="transition" value="{{ target }}">{{ target }}</button>
+                    </form>
+                {% endfor %}
+                {% if canDelete %}
+                    <form method="post">
+                        <input type="hidden" name="_token" value="{{ csrf_token('org_modify_project_' ~ id) }}">
+                        <label>Type DELETE to confirm <input name="delete_confirmation" autocomplete="off"></label>
+                        <button type="submit" name="intent" value="delete">Delete project</button>
                     </form>
                 {% endif %}
             {% endif %}

@@ -36,6 +36,7 @@ class ProjectVoterTest extends TestCase
         $voter = new ProjectVoter($repository);
         $token = new UsernamePasswordToken($account, 'main', $account->getRoles());
         self::assertSame(1, $voter->vote($token, $project, [ProjectVoter::VIEW]));
+        self::assertSame(1, $voter->vote($token, $project, [ProjectVoter::VIEW_PARTICIPANTS]));
         self::assertSame(-1, $voter->vote($token, $project, [ProjectVoter::DELETE]));
     }
 
@@ -55,6 +56,7 @@ class ProjectVoterTest extends TestCase
         $voter = new ProjectVoter($repository);
         $token = new UsernamePasswordToken($account, 'main', $account->getRoles());
         self::assertSame(1, $voter->vote($token, $project, [ProjectVoter::VIEW]));
+        self::assertSame(1, $voter->vote($token, $project, [ProjectVoter::VIEW_PARTICIPANTS]));
         self::assertSame(1, $voter->vote($token, $project, [ProjectVoter::EDIT]));
         self::assertSame(-1, $voter->vote($token, $project, [ProjectVoter::DELETE]));
     }

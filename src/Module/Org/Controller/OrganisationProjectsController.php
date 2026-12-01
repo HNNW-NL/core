@@ -2,13 +2,12 @@
 
 namespace App\Module\Org\Controller;
 
-use App\Module\Org\Service\ProjectManagementActions;
-use App\Entity\Account\Account;
 use App\Entity\Project\Project;
-use App\Module\Org\Handler\ModifyProjectHandler;
+use App\Entity\Account\Account;
+use App\Form\Org\CreateProjectType;
+use App\Module\Org\DTO\CreateProjectDTO;
 use App\Module\Org\Service\CreateProjectService;
-use App\Module\Org\Service\ProjectLifecycle;
-use App\Module\Org\Service\ProjectManagementAccess;
+use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler;
@@ -17,15 +16,31 @@ use App\Module\Main\Handler\ChangeWorkPackageStatusHandler;
 use App\Module\Main\DTO\ChangeWorkPackageStatusDTO;
 use App\Repository\Project\ProjectRepository;
 use App\Repository\Project\ProjectParticipantRepository;
+use App\Security\Voter\ProjectVoter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Ulid;
+use App\Security\Permission;
+
+
+use App\Form\Org\ModifyProjectType;
+
+
+use App\Module\Org\Service\ModifyProjectService;
+
+use App\Form\Org\WorkPackageType;
+
+use App\Module\Org\DTO\WorkPackageFormDTO;
+
+use App\Module\Org\Service\WorkPackageCrudService;
+
+use App\Module\Org\Handler\GetOrgProjectWorkPackagesHandler;
 
 #[Route('/org', name: 'org.')]
 final class OrganisationProjectsController extends AbstractController
 {
-    public function __construct(private readonly ProjectManagementAccess $projectAccess) {}
+    public function __construct(private readonly \App\Module\Org\Service\ProjectManagementAccess $projectAccess) {}
 
     #[Route('/projects', name: 'projects', methods: ['GET'])]
     public function projects(): Response
@@ -37,53 +52,53 @@ final class OrganisationProjectsController extends AbstractController
     }
 
     #[Route('/projects/create', name: 'createProject', methods: ['GET', 'POST'])]
-    public function createProject(Request $request, CreateProjectService $service): Response
-    {
+    public function createProject(
+        Request $request,
+        CreateProjectService $service,
+    ): Response {
         $account = $this->getUser();
-        if (!$account instanceof Account || $account->getProfile() === null) {
+
+        if (!$account instanceof Account) {
             throw $this->createAccessDeniedException();
         }
 
-        $organisations = $this->projectAccess->creationOrganisations();
+        $organisations = array_values($this->projectAccess->creationOrganisations());
+
         if ($organisations === []) {
             throw $this->createAccessDeniedException();
         }
 
-        $organisationId = $request->isMethod('POST')
-            ? $request->request->getString('organisation_id')
-            : $request->query->getString('organisation', array_key_first($organisations));
-        $organisation = $organisations[$organisationId] ?? null;
-        if ($organisation === null) {
-            throw $this->createAccessDeniedException('Select an organisation you can manage.');
+        $dto = new CreateProjectDTO();
+
+        if (count($organisations) === 1) {
+            $dto->ownerOrganisation = $organisations[0];
         }
 
-        $error = null;
-        $input = [];
-        if ($request->isMethod('POST')) {
-            if (!$this->isCsrfTokenValid('org_create_project_' . $organisationId, $request->request->getString('_token'))) {
-                throw $this->createAccessDeniedException('Invalid form token.');
-            }
-            $input = $request->request->all();
+        $form = $this->createForm(CreateProjectType::class, $dto, [
+            'organisations' => $organisations,
+        ]);
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
             try {
-                $project = $service->create($organisation, $input);
+                $project = $service->create($dto, $account);
 
-                if ($this->projectAccess->canEdit($project)) {
-                    return $this->redirectToRoute('org.modifyProject', ['id' => $project->getId()], Response::HTTP_SEE_OTHER);
-                }
+                $this->addFlash('success', 'Project aangemaakt.');
 
-                return $this->redirectToRoute('org.projects', status: Response::HTTP_SEE_OTHER);
-            } catch (\InvalidArgumentException $exception) {
-                $error = $exception->getMessage();
+                return $this->redirectToRoute(
+                    'org.modifyProject',
+                    ['id' => (string) $project->getId()],
+                    Response::HTTP_SEE_OTHER
+                );
+            } catch (\DomainException | \InvalidArgumentException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
             }
         }
 
         return $this->render('pages/org/projects/create.html.twig', [
-            'organisation' => $organisation,
-            'organisations' => $organisations,
-            'leads' => $service->projectLeads($organisation),
-            'error' => $error,
-            'input' => array_filter($input, 'is_string'),
-        ], new Response(status: $error === null ? 200 : 422));
+            'form' => $form->createView(),
+        ], new Response(status: $form->isSubmitted() && !$form->isValid() ? 422 : 200));
     }
 
     #[Route('/projects/modify/{id}', name: 'modifyProject', methods: ['GET', 'POST'])]
@@ -91,45 +106,49 @@ final class OrganisationProjectsController extends AbstractController
         string $id,
         Request $request,
         ProjectRepository $projectRepository,
-        ProjectLifecycle $lifecycle,
-        ProjectManagementActions $actions,
-        ModifyProjectHandler $handler,
+        ModifyProjectService $service,
+        \App\Module\Org\Service\ProjectManagementActions $actions,
+        \App\Module\Org\Service\ProjectLifecycle $lifecycle,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
-        $error = null;
-        if ($request->isMethod('POST')) {
+        if ($request->isMethod('POST') && in_array($request->request->getString('intent'), ['delete', 'transition'], true)) {
             if (!$this->isCsrfTokenValid('org_modify_project_' . $id, $request->request->getString('_token'))) {
                 throw $this->createAccessDeniedException('Invalid form token.');
             }
-            $intent = $request->request->getString('intent');
-            $target = $request->request->getString('transition');
             try {
-                if ($intent === 'modify' && $target === '') {
-                    $fields = array_intersect_key($request->request->all(), array_flip([
-                        'title', 'summary', 'description', 'visibility', 'startDate', 'endDate', 'capacity', 'last_modified',
-                    ]));
-                    $fields['project_id'] = (string) $project->getId();
-                    $fields['organisation_id'] = (string) $project->getOwnerOrganisation()->getId();
-                    $trustedRequest = $request->duplicate([], $fields, [
-                        'id' => $id, 'organisation_id' => $fields['organisation_id'], '_current_project' => $project,
-                    ]);
-                    $result = $handler->handle($trustedRequest, $this->getUser());
-                    if (($result['success'] ?? false) !== true || isset($result['error'])) {
-                        throw new \InvalidArgumentException($result['error'] ?? 'The project could not be saved.');
-                    }
-                } elseif ($intent === 'delete') {
+                if ($request->request->getString('intent') === 'delete') {
                     $actions->delete($project, $request->request->getString('delete_confirmation'));
-
                     return $this->redirectToRoute('org.projects', status: Response::HTTP_SEE_OTHER);
-                } elseif ($intent === 'transition') {
-                    $actions->transition($project, $target, $this->getUser());
-                } else {
-                    throw new \InvalidArgumentException('Unknown project action.');
                 }
-
-                return $this->redirectToRoute('org.modifyProject', ['id' => $id], Response::HTTP_SEE_OTHER);
+                $actions->transition($project, $request->request->getString('transition'), $this->getUser());
             } catch (\InvalidArgumentException $exception) {
-                $error = $exception->getMessage();
+                $this->addFlash('error', $exception->getMessage());
+            }
+            return $this->redirectToRoute('org.modifyProject', ['id' => $id], Response::HTTP_SEE_OTHER);
+        }
+
+        $form = $this->createForm(
+            ModifyProjectType::class,
+            $service->formData($project),
+            [
+                'status_choices' => $service->formStatusChoices($project),
+                'csrf_token_id' => 'org_modify_project_' . $id,
+            ]
+        );
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            try {
+                $service->saveForm($project, $form->getData());
+
+                return $this->redirectToRoute('org.modifyProject', [
+                    'id' => $id,
+                    'status' => 'success',
+                    'message' => 'Project updated successfully.',
+                ]);
+            } catch (\InvalidArgumentException | \RuntimeException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
             }
         }
 
@@ -138,9 +157,10 @@ final class OrganisationProjectsController extends AbstractController
             'project' => $project,
             'canDelete' => $this->projectAccess->canDelete($project),
             'transitions' => $lifecycle->allowedTargets($project),
-            'error' => $error,
-        ], new Response(status: $error === null ? 200 : 422));
+            'form' => $form->createView(),
+        ], new Response(status: $form->isSubmitted() && !$form->isValid() ? 422 : 200));
     }
+
 
     #[Route('/projects/modify/{id}/matching', name: 'modifyProject.matching', methods: ['GET'])]
     public function modifyProjectMatching(
@@ -243,18 +263,86 @@ final class OrganisationProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/projects/modify/{id}/work-packages', name: 'modifyProject.workPackages', methods: ['GET'])]
+    #[Route('/projects/modify/{id}/work-packages', name: 'modifyProject.workPackages', methods: ['GET', 'POST'])]
     public function modifyProjectWorkPackages(
         string $id,
+        Request $request,
         ProjectRepository $projectRepository,
+        WorkPackageCrudService $service,
+        GetOrgProjectWorkPackagesHandler $overviewHandler,
+        \App\Repository\Project\WorkPackageRepository $workPackageRepository,
+        \Symfony\Component\Form\FormFactoryInterface $formFactory,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
 
+        $dto = new WorkPackageFormDTO();
+        $form = $this->createForm(WorkPackageType::class, $dto, [
+            'csrf_token_id' => 'create_work_package_' . $id,
+        ]);
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            try {
+                $service->create($project, $dto);
+                $this->addFlash('success', 'Werkpakket aangemaakt.');
+
+                return $this->redirectToRoute(
+                    'org.modifyProject.workPackages',
+                    ['id' => $id],
+                    Response::HTTP_SEE_OTHER
+                );
+            } catch (\InvalidArgumentException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
+            }
+        }
+
+        $taskForms = [];
+
+        foreach ($workPackageRepository->findActiveByProject($project) as $package) {
+            $packageId = (string) $package->getId();
+
+            $taskDto = new \App\Module\Org\DTO\PackageTaskFormDTO($packageId);
+
+            $taskForm = $formFactory->createNamed(
+                'package_task_' . $packageId,
+                \App\Form\Org\PackageTaskType::class,
+                $taskDto,
+                [
+                    'csrf_token_id' => 'create_package_task_' . $packageId,
+                ]
+            );
+
+            $taskForm->handleRequest($request);
+
+            if ($taskForm->isSubmitted() && $taskForm->isValid()) {
+                try {
+                    $service->createTask($project, $package, $taskDto);
+                    $this->addFlash('success', 'Taak aangemaakt.');
+
+                    return $this->redirectToRoute(
+                        'org.modifyProject.workPackages',
+                        ['id' => $id],
+                        Response::HTTP_SEE_OTHER
+                    );
+                } catch (\InvalidArgumentException $exception) {
+                    $taskForm->addError(new FormError($exception->getMessage()));
+                }
+            }
+
+            $taskForms[$packageId] = $taskForm->createView();
+        }
+
         return $this->render('pages/org/projects/modify-work-packages.html.twig', [
+            ...$overviewHandler->handle($id),
             'id' => $id,
             'project' => $project,
+            'projectTitle' => $project->getTitle(),
+            'form' => $form->createView(),
+            'taskForms' => $taskForms,
         ]);
     }
+
 
     #[Route(
         '/projects/modify/{id}/participants/applications/{applicationId}/accept',

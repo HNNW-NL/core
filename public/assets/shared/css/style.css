@@ -131,3 +131,19 @@ body {
  @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+
+/* Compatibility with shared admin components */
+:root {
+    --primary-foreground: var(--card-background);
+    --secondary-foreground: var(--paragraph-grey);
+}
+
+.hidden {
+    display: none;
+}
+
+.searchTwig .error,
+.searchTwig .error * {
+    color: #ef4444;
+}

@@ -1,0 +1,55 @@
+<div class="notificationSearch searchTwig" {{ attributes }}>
+    {% block stylesheets %}
+        <link rel="stylesheet" href="{{ asset('assets/shared/css/searchTwig.css') }}">
+    {% endblock %}
+
+    {{ form_start(form,{
+            attr: {
+                'data-action': 'live#action:prevent',
+                'data-live-action-param': 'search'
+            }
+        }) }}
+        <table>
+            <tr class="form_field">
+                <td>titel:</td>
+                <td>{{ form_widget(form.title,{attr:{ 'autocomplete' :'off'}})}}</td>
+            </tr>
+            <tr class="form_field">
+                <td>gebruiker:</td>
+                <td>{{ form_widget(form.user,{attr:{ 'autocomplete' :'off'}})}}</td>
+            </tr>
+        </table>
+        <button>Zoek</button>
+        {{ form_rest(form) }}
+    {{ form_end(form) }}
+    <table class="result">
+        <thead>
+            <th>Ontvanger</th>
+            <th>Sender</th>
+            <th>Type</th>
+            <th>Title</th>
+            <th>Message</th>
+            <th>Gelezen op</th>
+            <th>Gemaakt op</th>
+        </thead>
+        <tbody>
+        {% set notifications = this.get() %}
+        {% if notifications is empty %}
+            <tr><td colspan="7">Geen notificaties</td></tr>
+        {% else %}
+        {% for notification in notifications %}
+            <tr>
+                <td>{{ notification.account?.username ?? '-' }}</td>
+                <td>{{ notification.senderAccount?.username }}</td>
+                <td>{{ notification.type }}</td>
+                <td>{{ notification.title }}</td>
+                <td>{{ notification.message}}</td>
+                <td>{{ notification.readAt ? notification.readAt|date('d-m-Y H:i') : '-' }}</td>
+                <td>{{ notification.createdAt|date('d-m-Y H:i') }}</td>
+            </tr>
+        {% endfor %}
+
+        {% endif %}
+        </tbody>
+    </table>
+</div>

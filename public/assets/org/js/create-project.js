@@ -1,40 +1,36 @@
-document.addEventListener("DOMContentLoaded", function () {
+document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('create-project-form');
 
-    // Focus automatisch op het naamveld bij het laden van de pagina
-    const nameInput = document.getElementById("name");
+    if (!form) return;
 
-    if (nameInput) {
-        nameInput.focus();
-    }
+    const fields = [
+        ['name', 'title-counter'],
+        ['summary', 'summary-counter'],
+        ['description', 'description-counter']
+    ];
 
-    // Character counter voor projectnaam
-    const title = document.getElementById("name");
-    const titleCounter = document.getElementById("title-counter");
+    fields.forEach(([name, counterId]) => {
+        const input = form.querySelector(`[name$="[${name}]"]`);
+        const counter = document.getElementById(counterId);
 
-    if (title && titleCounter) {
-        title.addEventListener("input", function () {
-            titleCounter.textContent = title.value.length + " characters";
-        });
-    }
+        if (!input || !counter) return;
 
-    // Character counter voor summary
-    const summary = document.getElementById("summary");
-    const summaryCounter = document.getElementById("summary-counter");
+        const update = () => {
+            counter.textContent = `${input.value.length} characters`;
+        };
 
-    if (summary && summaryCounter) {
-        summary.addEventListener("input", function () {
-            summaryCounter.textContent = summary.value.length + " characters";
-        });
-    }
+        input.addEventListener('input', update);
+        update();
 
-    // Character counter voor description
-    const description = document.getElementById("description");
-    const descriptionCounter = document.getElementById("description-counter");
+        if (name === 'name') input.focus();
+    });
 
-    if (description && descriptionCounter) {
-        description.addEventListener("input", function () {
-            descriptionCounter.textContent = description.value.length + " characters";
-        });
-    }
+    form.addEventListener('submit', () => {
+        const button = document.getElementById('submit-btn');
 
+        if (button) {
+            button.disabled = true;
+            button.textContent = 'Creating project...';
+        }
+    });
 });

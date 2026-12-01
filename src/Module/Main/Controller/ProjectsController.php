@@ -150,6 +150,7 @@ final class ProjectsController extends AbstractController
     ): Response {
         $this->denyAccessUnlessGranted('IS_AUTHENTICATED_FULLY');
         $project = $this->getProjectAndCheckViewAccess($slug, $projectRepository);
+        $this->denyAccessUnlessGranted(ProjectVoter::VIEW_PARTICIPANTS, $project);
         $viewer = $this->getUser();
         $response = $this->render('pages/main/projects/participants.html.twig', [
             'project' => $project,

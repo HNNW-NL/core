@@ -6,6 +6,7 @@ use App\Entity\Account\Account;
 use App\Entity\Common\Status;
 use App\Entity\Project\Project;
 use App\Module\Org\DTO\ModifyProjectDTO;
+use App\Module\Org\DTO\ModifyProjectFormDTO;
 use App\Module\Org\Handler\ModifyProjectHandler;
 use App\Module\Org\Mapper\ModifyProjectMapper;
 use Doctrine\ORM\EntityManagerInterface;
@@ -41,6 +42,68 @@ class ModifyProjectService
         private ProjectWriteLock $projectWriteLock,
         private ProjectManagementAccess $projectAccess,
     ) {}
+
+    public function formData(Project $project): ModifyProjectFormDTO
+    {
+        $dto = new ModifyProjectFormDTO();
+        $dto->projectId = (string) $project->getId();
+        $dto->organisationId = (string) $project->getOwnerOrganisation()->getId();
+        $dto->lastModified = $project->getLastModified()->format(self::DATE_TIME_FORMAT);
+        $dto->title = $project->getTitle();
+        $dto->summary = $project->getSummary();
+        $dto->description = $project->getDescription();
+        $dto->visibility = $project->getVisibility();
+        $dto->startDate = $project->getStartDate();
+        $dto->endDate = $project->getEndDate();
+        $dto->capacity = $project->getCapacity();
+        $dto->status = $project->getStatus()?->getName();
+
+        return $dto;
+    }
+
+    public function formStatusChoices(Project $project): array
+    {
+        // Lifecycle transitions use the existing protected action buttons, not arbitrary status assignments.
+        $status = $project->getStatus()?->getName();
+        return $status === null ? [] : [ucfirst($status) => $status];
+    }
+
+    public function saveForm(Project $project, ModifyProjectFormDTO $data): Project
+    {
+        $expected = \DateTimeImmutable::createFromFormat(
+            self::DATE_TIME_FORMAT,
+            $data->lastModified ?? ''
+        );
+
+        if (
+            $expected === false
+            || $expected->format(self::DATE_TIME_FORMAT) !== $data->lastModified
+        ) {
+            throw new \InvalidArgumentException(
+                'Invalid project version. Reload the page and try again.'
+            );
+        }
+
+        return $this->modify(new ModifyProjectDTO(
+            projectId: (string) $project->getId(),
+            organisationId: (string) $project->getOwnerOrganisation()->getId(),
+            title: $data->title,
+            summary: $data->summary,
+            description: $data->description,
+            visibility: $data->visibility,
+            statusName: $data->status !== $project->getStatus()?->getName()
+                ? $data->status
+                : null,
+            startDate: $data->startDate,
+            endDate: $data->endDate,
+            startDateTouched: true,
+            endDateTouched: true,
+            visibilityTouched: true,
+            capacity: $data->capacity,
+            capacityTouched: true,
+            expectedLastModified: $expected,
+        ));
+    }
 
     public function modify(ModifyProjectDTO $dto): Project
     {

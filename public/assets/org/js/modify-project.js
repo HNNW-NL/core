@@ -18,8 +18,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const saveButton = form.querySelector('button[type="submit"]');
     const saveLabel = saveButton?.textContent;
-    const startDateInput = form.querySelector('#startDate');
-    const endDateInput = form.querySelector('#endDate');
+    const startDateInput = form.querySelector('[name$="[startDate]"]');
+    const endDateInput = form.querySelector('[name$="[endDate]"]');
     const initialSnapshot = new URLSearchParams(new FormData(form)).toString();
     let isSubmitting = false;
 
