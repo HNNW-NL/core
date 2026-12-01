@@ -188,6 +188,7 @@
         line-height: 1.05;
         letter-spacing: -2.5px;
         margin-bottom: 22px;
+        color: #FFFFFF;
     }
 
     .section-intro {
@@ -228,11 +229,13 @@
         border: 1px solid var(--line);
         font-size: 21px;
         margin-bottom: 24px;
+        color: var(--hnnw-yellow-500);
     }
 
     .mission-card h3 {
         font-size: 21px;
         margin-bottom: 12px;
+        color: #FFFFFF;
     }
 
     .mission-card p {
@@ -300,7 +303,7 @@
         font-size: 70px;
         line-height: 1;
         letter-spacing: -5px;
-        color: var(--hnnw-yellow-400);
+        color: var(--hnnw-yellow-500);
     }
 
     .source-number span {
@@ -363,6 +366,7 @@
         font-size: clamp(30px, 4vw, 46px);
         letter-spacing: -2px;
         margin-bottom: 12px;
+        color: #FFFFFF;
     }
 
     .cta p {
