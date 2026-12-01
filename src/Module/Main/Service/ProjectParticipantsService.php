@@ -19,7 +19,7 @@ final class ProjectParticipantsService
     {
         if (
             $project->getDeletedAt() !== null
-            || !$this->authorizationChecker->isGranted(ProjectVoter::VIEW, $project)
+            || !$this->authorizationChecker->isGranted(ProjectVoter::VIEW_PARTICIPANTS, $project)
         ) {
             throw new AccessDeniedException(
                 'Je hebt geen toegang tot de deelnemers van dit project.'
