@@ -189,6 +189,7 @@ final class ProjectsController extends AbstractController
     public function participants(
         string $slug,
         ProjectRepository $projectRepository,
+        \App\Module\Main\Service\ProjectParticipantsService $participantsService,
     ): Response {
         $project = $this->getProjectAndCheckViewAccess(
             $slug,
@@ -198,6 +199,7 @@ final class ProjectsController extends AbstractController
         return $this->noStore($this->render('pages/main/projects/participants.html.twig', [
             'slug' => $slug,
             'project' => $project,
+            'overview' => $participantsService->overview($project),
         ]));
     }
 

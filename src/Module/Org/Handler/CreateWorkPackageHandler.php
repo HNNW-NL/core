@@ -3,7 +3,8 @@
 namespace App\Module\Org\Handler;
 
 use App\Entity\Project\WorkPackage;
-use App\Module\Org\DTO\CreateWorkPackageDTO;
+use App\Module\Org\DTO\WorkPackageFormDTO;
+use App\Entity\Project\Project;
 use App\Module\Org\Service\WorkPackageCrudService;
 
 class CreateWorkPackageHandler
@@ -13,8 +14,8 @@ class CreateWorkPackageHandler
     ) {
     }
 
-    public function handle(CreateWorkPackageDTO $dto): WorkPackage
+    public function handle(Project $project, WorkPackageFormDTO $dto): WorkPackage
     {
-        return $this->workPackageCrudService->create($dto);
+        return $this->workPackageCrudService->create($project, $dto);
     }
 }

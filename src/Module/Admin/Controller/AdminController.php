@@ -5,6 +5,13 @@ declare(strict_types=1);
 namespace App\Module\Admin\Controller;
 
 use App\Entity\Common\Status;
+use App\Entity\Account\Account;
+use App\Form\Admin\CreateNotificationType;
+use App\Module\Admin\DTO\CreateNotificationDTO;
+use App\Module\Admin\Service\AdminNotificationService;
+use App\Module\Admin\Service\AdminDashboardRecentActivity;
+use App\Repository\Account\NotificationRepository;
+use Symfony\Component\Form\FormError;
 use App\Repository\Log\SystemLogRepository;
 use App\Repository\Common\StatusRepository;
 use App\Module\Org\Handler\ProjectParticipantUpdateRoleHandler;
@@ -23,25 +30,69 @@ final class AdminController extends AbstractController
 {
     #[Route('', name: 'home', methods: ['GET'])]
     #[IsGranted('ADMIN_VIEW_DASHBOARD')]
-    public function index(EntityManagerInterface $em, SystemLogRepository $logs): Response
+    public function index(
+        SystemLogRepository $logs,
+        AdminDashboardRecentActivity $activity
+    ): Response
     {
         return $this->render('pages/admin/index.html.twig', [
-            'logs' => $logs->findLatest(10),
+            'logs' => $this->isGranted('ADMIN_VIEW_LOGS') ? $logs->findLatest(10) : [],
+            'accounts' => $this->isGranted('ADMIN_MANAGE_ACCOUNTS')
+                ? $activity->accounts() : [],
+            'profiles' => $this->isGranted('ADMIN_MANAGE_ACCOUNTS')
+                ? $activity->profiles() : [],
         ]);
     }
 
     #[Route('/logs', name: 'logs', methods: ['GET'])]
     #[IsGranted('ADMIN_VIEW_LOGS')]
-    public function logs(): Response
-    {
-        return $this->render('pages/admin/logs.html.twig');
+    public function logs(
+        \App\Module\Admin\Service\AdminLogSearchConfiguration $configuration
+    ): Response {
+        return $this->render('pages/admin/logs.html.twig', [
+            'auditLogSearch' => $configuration->audit(),
+            'systemLogSearch' => $configuration->system(),
+        ]);
     }
 
-    #[Route('/notifications', name: 'notifications', methods: ['GET'])]
+    #[Route('/notifications', name: 'notifications', methods: ['GET', 'POST'])]
     #[IsGranted('ADMIN_VIEW_DASHBOARD')]
-    public function notifications(): Response
-    {
-        return $this->render('pages/admin/notifications.html.twig');
+    #[IsGranted('ADMIN_MANAGE_ACCOUNTS')]
+    public function notifications(
+        Request $request,
+        NotificationRepository $repository,
+        AdminNotificationService $service
+    ): Response {
+        $data = new CreateNotificationDTO();
+        $form = $this->createForm(CreateNotificationType::class, $data);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $sender = $this->getUser();
+
+            if (!$sender instanceof Account) {
+                throw $this->createAccessDeniedException();
+            }
+
+            try {
+                $service->create($data, $sender);
+                $this->addFlash('success', 'Notificatie verstuurd.');
+
+                return $this->redirectToRoute(
+                    'admin.notifications',
+                    status: 303
+                );
+            } catch (\InvalidArgumentException $exception) {
+                $form->addError(new FormError($exception->getMessage()));
+            }
+        }
+
+        return $this->render('pages/admin/notifications.html.twig', [
+            'notifications' => $repository->findLatestChanged(10),
+            'form' => $form->createView(),
+        ], new Response(
+            status: $form->isSubmitted() && !$form->isValid() ? 422 : 200
+        ));
     }
 
     #[Route('/settings', name: 'settings', methods: ['GET'])]

@@ -14,6 +14,12 @@ use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 
+use App\Form\Org\ParticipantRolesType;
+use App\Module\Org\DTO\ParticipantRolesDTO;
+use App\Security\Permission;
+use Symfony\Component\Form\FormFactoryInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+
 #[AsLiveComponent]
 class ModifyParticipantsTable
 {
@@ -34,18 +40,25 @@ class ModifyParticipantsTable
                                 readonly private ProjectRoleRepository $projectRoleRepository,
                                 readonly private ProjectParticipantUpdateRoleHandler $projectParticipantUpdateRoleHandler,
                                 readonly private ProjectRepository $projectRepository,
-                                readonly private AuthorizationCheckerInterface $authorizationChecker,)
+                                readonly private AuthorizationCheckerInterface $authorizationChecker,
+                                readonly private FormFactoryInterface $formFactory,)
     {
     }
 
     public function getParticipants(): array
     {
-        return $this->projectParticipantRepository->findBy(['project' => $this->projectId]);
+        return array_values(array_filter(
+            $this->projectParticipantRepository->findBy(['project' => $this->getProject()]),
+            static fn ($participant) =>
+                $participant->getJoinedAt() !== null
+                && $participant->getLeftAt() === null
+                && in_array(strtolower($participant->getStatus()?->getName() ?? ''), ['active', 'actief'], true)
+        ));
     }
 
     public function getRoles(): array
     {
-        return $this->projectRoleRepository->findBy(['project' => $this->projectId]);
+        return $this->projectRoleRepository->findBy(['project' => $this->getProject()]);
     }
 
     public function getProject(): ?Project
@@ -55,6 +68,17 @@ class ModifyParticipantsTable
             $this->errorMessage = 'No project found';
             return null;
         }
+        if (
+            $project->getDeletedAt() !== null
+            || !$this->authorizationChecker->isGranted('PROJECT_EDIT', $project)
+            || !$this->authorizationChecker->isGranted(
+                Permission::ORG_MANAGE_PROJECTS->name,
+                $project->getOwnerOrganisation()
+            )
+        ) {
+            throw new AccessDeniedException();
+        }
+
         return $project;
     }
 
@@ -69,7 +93,35 @@ class ModifyParticipantsTable
             $this->errorMessage = 'You are not allowed to modify participants for this project';
             return;
         }
-        $this->projectParticipantUpdateRoleHandler->handle($this->rolesByParticipant, $project);
+        $this->errorMessage = '';
+
+        $choices = [];
+        foreach ($this->getRoles() as $role) {
+            $choices[$role->getName()] = (string) $role->getId();
+        }
+
+        $dto = new ParticipantRolesDTO();
+        foreach ($this->getParticipants() as $participant) {
+            $dto->role[(string) $participant->getId()] =
+                $participant->getRole() ? (string) $participant->getRole()->getId() : null;
+        }
+
+        $form = $this->formFactory->create(ParticipantRolesType::class, $dto, [
+            'role_choices' => $choices,
+            'csrf_protection' => false,
+        ]);
+
+        $form->submit(['role' => $this->rolesByParticipant], false);
+
+        if (!$form->isValid()) {
+            $this->errorMessage = (string) $form->getErrors(true);
+            return;
+        }
+
+        $this->projectParticipantUpdateRoleHandler->handle(
+            array_filter($dto->role, static fn ($role) => $role !== null),
+            $project
+        );
         $this->submitted = true;
     }
 }

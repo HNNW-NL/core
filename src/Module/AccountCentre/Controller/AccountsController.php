@@ -5,6 +5,16 @@ declare(strict_types=1);
 namespace App\Module\AccountCentre\Controller;
 
 use App\Entity\Account\Account;
+use App\Form\AccountCentre\ModifyAccountType;
+use App\Form\AccountCentre\ExperienceType;
+use App\Form\AccountCentre\AvailabilityType as AvailabilityFormType;
+use App\Module\AccountCentre\DTO\ExperienceDTO;
+use App\Module\AccountCentre\DTO\AvailabilityDTO;
+use App\Module\AccountCentre\Service\ExperienceFormService;
+use App\Module\AccountCentre\Service\AvailabilityFormService;
+use App\Form\AccountCentre\NotificationSettingsType;
+use App\Module\AccountCentre\Service\AccountFormService;
+use Symfony\Component\Form\FormError;
 use App\Entity\Account\AccountSetting;
 use App\Entity\Account\Availability;
 use App\Entity\Account\Notification;
@@ -164,92 +174,29 @@ final class AccountsController extends AbstractController
     #[Route('/availability', name: 'availability', methods: ['GET', 'POST'])]
     public function availability(
         Request $request,
-        EntityManagerInterface $em
+        EntityManagerInterface $em,
+        AvailabilityFormService $service,
     ): Response {
         $profile = $this->profile($em);
+        $dto = new AvailabilityDTO();
 
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_availability');
+        $form = $this->createForm(AvailabilityFormType::class, $dto);
+        $form->handleRequest($request);
 
-            $from = $this->date(
-                $request->request->getString('start_date')
-            );
+        if ($form->isSubmitted() && $form->isValid()) {
+            $error = $service->save($profile, $dto);
 
-            $untilInput = trim(
-                $request->request->getString('end_date')
-            );
+            if ($error === null) {
+                $this->addFlash('success', 'Beschikbaarheid opgeslagen.');
 
-            $until = $untilInput === ''
-                ? null
-                : $this->date($untilInput);
-
-            if (
-                !$from
-                || ($untilInput !== '' && !$until)
-                || ($until && $until < $from)
-            ) {
-                $this->addFlash('error', 'Ongeldige periode.');
-
-                return $this->redirectToRoute('account.availability');
+                return $this->redirectToRoute(
+                    'account.availability',
+                    [],
+                    Response::HTTP_SEE_OTHER
+                );
             }
 
-            $raw = $request->request->all('days_config');
-            $entries = [];
-
-            foreach (self::DAYS as $i => $day) {
-                $data = $raw[$i] ?? [];
-
-                if (!is_array($data) || empty($data['enabled'])) {
-                    continue;
-                }
-
-                $start = $data['start'] ?? '';
-                $end = $data['end'] ?? '';
-
-                if (
-                    !is_string($start)
-                    || !is_string($end)
-                    || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $start)
-                    || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $end)
-                    || $start >= $end
-                ) {
-                    $this->addFlash(
-                        'error',
-                        'Ongeldige begin- of eindtijd.'
-                    );
-
-                    return $this->redirectToRoute('account.availability');
-                }
-
-                $entries[] = (new Availability())
-                    ->setProfile($profile)
-                    ->setAvailabilityType(AvailabilityType::AVAILABLE)
-                    ->setDayOfWeek($day)
-                    ->setValidFrom($from)
-                    ->setValidUntil($until)
-                    ->setStartTime(new \DateTimeImmutable($start))
-                    ->setEndTime(new \DateTimeImmutable($end));
-            }
-
-            if ($entries === []) {
-                $this->addFlash('error', 'Selecteer minstens één dag.');
-
-                return $this->redirectToRoute('account.availability');
-            }
-
-            foreach ($entries as $entry) {
-                $em->persist($entry);
-            }
-
-            $em->flush();
-
-            $this->addFlash('success', 'Beschikbaarheid opgeslagen.');
-
-            return $this->redirectToRoute(
-                'account.availability',
-                [],
-                Response::HTTP_SEE_OTHER
-            );
+            $form->addError(new FormError($error));
         }
 
         $records = $em->getRepository(Availability::class)->findBy(
@@ -313,6 +260,7 @@ final class AccountsController extends AbstractController
                 'profile' => $profile,
                 'availabilities' => $items,
                 'defaultSchedule' => $default,
+                'form' => $form->createView(),
             ]
         );
     }
@@ -334,51 +282,39 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/experience', name: 'experience', methods: ['GET', 'POST'])]
-    public function experience(Request $request, EntityManagerInterface $em): Response
-    {
+    public function experience(
+        Request $request,
+        EntityManagerInterface $em,
+        ExperienceFormService $service,
+    ): Response {
         $profile = $this->profile($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_experience');
-            $title = trim((string) $request->request->get('job_title', ''));
-            $organisation = trim((string) $request->request->get('organisation_name', ''));
-            $from = $this->date((string) $request->request->get('start_date', ''));
-            $current = $request->request->has('is_current');
+        $dto = new ExperienceDTO();
 
-            $endDateInput = trim(
-                $request->request->getString('end_date')
-            );
+        $form = $this->createForm(ExperienceType::class, $dto);
+        $form->handleRequest($request);
 
-            $until = $current || $endDateInput === ''
-                ? null
-                : $this->date($endDateInput);
+        if ($form->isSubmitted() && $form->isValid()) {
+            $error = $service->save($profile, $dto);
 
-            if (
-                $title === ''
-                || $organisation === ''
-                || !$from
-                || (!$current && $endDateInput !== '' && !$until)
-                || ($until && $until < $from)
-            ) {
-                $this->addFlash('error', 'Controleer de verplichte velden en datums.');
-            } else {
-                $experience = (new ProfileExperience())
-                    ->setProfile($profile)
-                    ->setJobTitle($title)
-                    ->setExternalOrganisationName($organisation)
-                    ->setStartDate($from)
-                    ->setEndDate($until)
-                    ->setIsCurrent($current)
-                    ->setDescription(trim((string) $request->request->get('description', '')) ?: null);
-                $em->persist($experience);
-                $em->flush();
+            if ($error === null) {
                 $this->addFlash('success', 'Werkervaring toegevoegd.');
+
+                return $this->redirectToRoute(
+                    'account.experience',
+                    [],
+                    Response::HTTP_SEE_OTHER
+                );
             }
-            return $this->redirectToRoute('account.experience');
+
+            $form->addError(new FormError($error));
         }
+
         return $this->render('pages/account-centre/experience.html.twig', [
             'experiences' => $em->getRepository(ProfileExperience::class)->findBy(
-                ['profile' => $profile, 'deletedAt' => null], ['startDate' => 'DESC']
+                ['profile' => $profile, 'deletedAt' => null],
+                ['startDate' => 'DESC']
             ),
+            'form' => $form->createView(),
         ]);
     }
 
@@ -386,20 +322,52 @@ final class AccountsController extends AbstractController
     public function modifyExperience(
         string $id,
         Request $request,
-        EntityManagerInterface $em
+        EntityManagerInterface $em,
+        ExperienceFormService $service,
     ): Response {
+        $profile = $this->profile($em);
         $experience = $em->getRepository(ProfileExperience::class)->find($id);
 
         if (!$experience || $experience->getDeletedAt() !== null) {
             throw $this->createNotFoundException();
         }
 
-        if ($experience->getProfile()?->getId()->toString() !== $this->profile($em)->getId()->toString()) {
+        if ($experience->getProfile()?->getId()->toString() !== $profile->getId()->toString()) {
             throw $this->createAccessDeniedException();
+        }
+
+        $dto = $service->data($experience);
+        $form = $this->createForm(ExperienceType::class, $dto);
+
+        if ($experience->getOrganisation() !== null) {
+            $form->add(
+                'organisationName',
+                \Symfony\Component\Form\Extension\Core\Type\TextType::class,
+                ['disabled' => true]
+            );
+        }
+
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $error = $service->save($profile, $dto, $experience);
+
+            if ($error === null) {
+                $this->addFlash('success', 'Werkervaring gewijzigd.');
+
+                return $this->redirectToRoute(
+                    'account.experience',
+                    [],
+                    Response::HTTP_SEE_OTHER
+                );
+            }
+
+            $form->addError(new FormError($error));
         }
 
         return $this->render('pages/account-centre/modify-experience.html.twig', [
             'experience' => $experience,
+            'form' => $form->createView(),
         ]);
     }
 
@@ -420,68 +388,63 @@ final class AccountsController extends AbstractController
     }
 
     #[Route('/modify', name: 'modify', methods: ['GET', 'POST'])]
-    public function modify(Request $request, EntityManagerInterface $em): Response
-    {
+    public function modify(
+        Request $request,
+        EntityManagerInterface $em,
+        AccountFormService $service,
+    ): Response {
         $account = $this->account();
         $profile = $this->profile($em);
-        $settings = $this->settings($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_modify');
-            $username = trim((string) $request->request->get('username', ''));
-            $first = trim((string) $request->request->get('first_name', ''));
-            $last = trim((string) $request->request->get('last_name', ''));
-            if ($username === '' || $first === '' || $last === '') {
-                $this->addFlash('error', 'Controleer de verplichte velden.');
-            } else {
-                $existingAccount = $em->getRepository(Account::class)
-                    ->findOneBy(['username' => $username]);
+        $dto = $service->profileData($account, $profile);
 
-                if (
-                    $existingAccount !== null
-                    && $existingAccount->getId() !== $account->getId()
-                ) {
-                    $this->addFlash(
-                        'error',
-                        'Deze gebruikersnaam is al in gebruik.'
-                    );
+        $form = $this->createForm(ModifyAccountType::class, $dto);
+        $form->handleRequest($request);
 
-                    return $this->redirectToRoute('account.modify');
-                }
-
-                $account->setUsername($username);
-                $profile->setFirstName($first)
-                    ->setLastName($last)
-                    ->setDisplayName(
-                        trim($request->request->getString('display_name')) ?: null
-                    )
-                    ->setAvatarUrl(trim((string) $request->request->get('avatar_url', '')) ?: null)
-                    ->setLocation(trim((string) $request->request->get('location', '')) ?: null)
-                    ->setDescription(trim((string) $request->request->get('bio', '')) ?: null);
-                $em->flush();
+        if ($form->isSubmitted() && $form->isValid()) {
+            if ($service->updateProfile($account, $profile, $dto)) {
                 $this->addFlash('success', 'Wijzigingen opgeslagen.');
+
+                return $this->redirectToRoute('account.modify');
             }
-            return $this->redirectToRoute('account.modify');
+
+            $form->get('username')->addError(
+                new FormError('Deze gebruikersnaam is al in gebruik.')
+            );
         }
-        return $this->render('pages/account-centre/modify.html.twig', compact('account', 'profile', 'settings'));
+
+        return $this->render('pages/account-centre/modify.html.twig', [
+            'account' => $account,
+            'profile' => $profile,
+            'form' => $form->createView(),
+        ]);
     }
 
     #[Route('/notifications', name: 'notifications', methods: ['GET', 'POST'])]
-    public function notifications(Request $request, EntityManagerInterface $em): Response
-    {
+    public function notifications(
+        Request $request,
+        EntityManagerInterface $em,
+        AccountFormService $service,
+    ): Response {
         $settings = $this->settings($em);
-        if ($request->isMethod('POST')) {
-            $this->csrf($request, 'account_notifications');
-            $settings->setEmailNotificationsEnabled(
-                $request->request->has('notify_projects')
-            );
-            $em->flush();
+        $dto = $service->notificationData($settings);
+
+        $form = $this->createForm(NotificationSettingsType::class, $dto);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $service->updateNotifications($settings, $dto);
             $this->addFlash('success', 'Notificatievoorkeuren opgeslagen.');
+
             return $this->redirectToRoute('account.notifications');
         }
+
         return $this->render('pages/account-centre/notifications.html.twig', [
             'settings' => $settings,
+            'form' => $form->createView(),
             'notifications' => $em->getRepository(Notification::class)->findBy(
-                ['account' => $this->account(), 'deletedAt' => null], ['createdAt' => 'DESC'], 50
+                ['account' => $this->account(), 'deletedAt' => null],
+                ['createdAt' => 'DESC'],
+                50
             ),
         ]);
     }

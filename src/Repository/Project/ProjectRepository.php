@@ -320,4 +320,13 @@ class ProjectRepository extends ServiceEntityRepository
 
         return $projects;
     }
+
+    public function countActive(): int
+    {
+        return (int) $this->createQueryBuilder('p')
+            ->select('COUNT(p.id)')
+            ->Where('p.deletedAt IS NULL')
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
 }

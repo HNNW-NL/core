@@ -2,57 +2,42 @@
 
 {% block title %}Logs{% endblock %}
 
-{# CSS #}
-{% block stylesheets %}{% endblock %}
 
-{# JavaScript #}
-{% block javascript %}
-<script defer src="{{ asset("assets/admin/js/logs.js") }}"></script>
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset("assets/admin/css/logs.css") }}">
 {% endblock %}
 
-{# Page content #}
 {% block body %}
-    <h2>Audit Logs</h2>
 
-    <table border="1" cellpadding="8">
-        <thead>
-        <tr>
-            <th>Datum</th>
-            <th>Gebruiker</th>
-            <th>Email</th>
-            <th>Actie</th>
-            <th>Onderdeel</th>
-            <th>Entity ID</th>
-            <th>IP</th>
-        </tr>
-        </thead>
-        <tbody id="auditLogsTable">
-        <tr>
-            <td colspan="7">Laden...</td>
-        </tr>
-        </tbody>
-    </table>
+<header>
+    <h2>Logs</h2>
+    <p>Auditlogs en systeemlogs bekijken en doorzoeken.</p>
+</header>
+
+
+<div class="dashboard">
+
+
+    <twig:Shared:Card>
+        <twig:Shared:Card:Header>Zoek Audit Logs</twig:Shared:Card:Header>
+        <twig:Shared:Card:Content>
+            {{ component('Shared:Search',{
+                formData: null,
+                searchDTO: auditLogSearch,
+            }) }}
+        </twig:Shared:Card:Content>
+    </twig:Shared:Card>
 
     <br><br>
 
-    <h2>System Logs</h2>
-
-    <table border="1" cellpadding="8">
-        <thead>
-        <tr>
-            <th>Datum</th>
-            <th>Code</th>
-            <th>Level</th>
-            <th>Bericht</th>
-            <th>Route</th>
-            <th>Methode</th>
-            <th>IP</th>
-        </tr>
-        </thead>
-        <tbody id="systemLogsTable">
-        <tr>
-            <td colspan="7">Laden...</td>
-        </tr>
-        </tbody>
-    </table>
+    <twig:Shared:Card>
+        <twig:Shared:Card:Header>Zoek System Logs</twig:Shared:Card:Header>
+        <twig:Shared:Card:Content>
+            {{ component('Shared:Search',{
+                formData: null,
+                searchDTO: systemLogSearch,
+            }) }}
+        </twig:Shared:Card:Content>
+    </twig:Shared:Card>
+</div>
 {% endblock %}
