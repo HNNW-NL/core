@@ -6,8 +6,8 @@ use App\Entity\Account\Profile;
 use App\Entity\Project\PackageTask;
 use App\Entity\Project\Project;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
-use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\DBAL\LockMode;
+use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\ORM\Query;
 use Symfony\Component\Uid\Ulid;
 
@@ -35,8 +35,11 @@ class PackageTaskRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
-    public function findOneForProject(Ulid|string $taskId, Project $project, bool $lockForUpdate = false): ?PackageTask
-    {
+    public function findOneForProject(
+        Ulid|string $taskId,
+        Project $project,
+        bool $lockForUpdate = false,
+    ): ?PackageTask {
         try {
             $taskId = is_string($taskId) ? Ulid::fromString($taskId) : $taskId;
         } catch (\InvalidArgumentException) {
