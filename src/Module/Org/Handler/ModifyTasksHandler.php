@@ -41,6 +41,10 @@ class ModifyTasksHandler
             throw new InvalidArgumentException('Invalid status id');
         }
 
+        if (!in_array($taskData['priority'] ?? null, ['high', 'medium', 'low'], true)) {
+            throw new InvalidArgumentException('Invalid task priority');
+        }
+
         $assignedProfile = null;
 
         if (!empty($taskData['assignedProfile'])) {

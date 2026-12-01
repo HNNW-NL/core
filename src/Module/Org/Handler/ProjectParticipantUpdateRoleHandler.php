@@ -51,7 +51,16 @@ class ProjectParticipantUpdateRoleHandler
             if (!$participant) {
                 continue;
             }
-            if ($participant->getProject() !== $project) {
+            if (
+                $participant->getProject() !== $project
+                || $participant->getJoinedAt() === null
+                || $participant->getLeftAt() !== null
+                || !in_array(
+                    strtolower($participant->getStatus()?->getName() ?? ''),
+                    self::PARTICIPANT_ACTIVE_NAMES,
+                    true
+                )
+            ) {
                 continue;
             }
             if ($role->getProject() !== $project) {
