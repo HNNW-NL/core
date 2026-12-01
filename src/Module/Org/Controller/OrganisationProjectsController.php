@@ -7,7 +7,7 @@ use App\Repository\Project\ProjectParticipantRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 use App\Entity\Org\Organisation;
-
+use App\Module\Org\Service\StaffOrganisationContext;
 use App\Entity\Project\Project;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -69,10 +69,38 @@ final class OrganisationProjectsController extends AbstractController
         ]);
     }
 
-    #[Route('/projects/create', name: 'createProject', methods: ['GET'])]
-    public function createProject(): Response
-    {
-        return $this->render('pages/org/projects/create.html.twig');
+     #[Route('/projects/create', name: 'createProject', methods: ['GET'])]
+    public function createProject(
+        Request $request,
+        EntityManagerInterface $entityManager,
+    ): Response {
+        $organisationId = StaffOrganisationContext::requestedId($request);
+
+        if ($organisationId === null) {
+            throw $this->createNotFoundException(
+                'Organisatie niet gevonden.'
+            );
+        }
+
+        $organisation = $entityManager->find(
+            Organisation::class,
+            Ulid::fromString($organisationId),
+        );
+
+        if ($organisation === null || $organisation->getDeletedAt() !== null) {
+            throw $this->createNotFoundException(
+                'Organisatie niet gevonden.'
+            );
+        }
+
+        $this->denyAccessUnlessGranted(
+            Permission::ORG_MANAGE_PROJECTS->name,
+            $organisation,
+        );
+
+        return $this->render('pages/org/projects/create.html.twig', [
+            'organisationId' => $organisationId,
+        ]);
     }
 
     #[Route('/projects/modify/{id}', name: 'modifyProject', methods: ['GET'])]

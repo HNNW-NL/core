@@ -27,6 +27,12 @@
 
     <form method="post" class="project-form">
 
+    <input
+        type="hidden"
+        name="_token"
+        value="{{ csrf_token('org_create_project') }}"
+    >
+
         {# Projectgegevens #}
         <section class="form-section">
 

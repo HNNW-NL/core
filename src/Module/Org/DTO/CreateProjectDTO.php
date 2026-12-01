@@ -1,6 +1,7 @@
-<?php 
+<?php
 
 namespace App\Module\Org\DTO;
+
 use App\Entity\Account\Account;
 use App\Entity\Org\Organisation;
 use App\Entity\Common\Status;
@@ -22,6 +23,4 @@ class CreateProjectDTO
     public ?Account $ownerAccount = null;
     public ?Organisation $ownerOrganisation = null;
     public ?Status $status = null;
-   
-
 }

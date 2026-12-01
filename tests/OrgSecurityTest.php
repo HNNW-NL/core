@@ -71,19 +71,56 @@ self::assertSame(
     );
 
     self::assertResponseStatusCodeSame(404);
-    // Zonder organisatierechten mag je ook geen projecten bekijken.
-$client->request(
-    'GET',
-    '/org/projects?organisation=' . $organisatie->getId()->toRfc4122()
-);
+    // Zonder organisatierechten mag je geen projecten bekijken.
+    $client->request(
+        'GET',
+        '/org/projects?organisation='
+            . $organisatie->getId()->toRfc4122()
+    );
 
-self::assertResponseStatusCodeSame(403);
-// Zonder medewerkersrechten mag je de medewerkerspagina niet openen.
-$client->request(
-    'GET',
-    '/org/staff?organisation=' . $organisatie->getId()->toRfc4122()
-);
+    self::assertResponseStatusCodeSame(403);
 
-self::assertResponseStatusCodeSame(403);
+    // Zonder organisatierechten mag je geen project aanmaken.
+    $client->request(
+        'GET',
+        '/org/projects/create?organisation_id='
+            . $organisatie->getId()->toBase32()
+    );
+
+    self::assertResponseStatusCodeSame(403);
+
+    // Zonder organisatie-ID mag het aanmaakformulier niet openen.
+    $client->request(
+        'GET',
+        '/org/projects/create'
+    );
+
+    self::assertResponseStatusCodeSame(404);
+
+    // Een ongeldig organisatie-ID moet worden geweigerd.
+    $client->request(
+        'GET',
+        '/org/projects/create?organisation_id=ongeldig'
+    );
+
+    self::assertResponseStatusCodeSame(404);
+
+    // Een niet-bestaande organisatie moet worden geweigerd.
+    $client->request(
+        'GET',
+        '/org/projects/create?organisation_id='
+            . (new \Symfony\Component\Uid\Ulid())->toBase32()
+    );
+
+    self::assertResponseStatusCodeSame(404);
+
+    // Zonder medewerkersrechten mag je de medewerkerspagina niet openen.
+    $client->request(
+        'GET',
+        '/org/staff?organisation='
+            . $organisatie->getId()->toRfc4122()
+    );
+
+    self::assertResponseStatusCodeSame(403);
 }
 }
