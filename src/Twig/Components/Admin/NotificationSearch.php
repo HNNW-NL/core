@@ -2,11 +2,9 @@
 
 namespace App\Twig\Components\Admin;
 
-use App\Entity\Account\Notification;
 use App\Form\Admin\NotificationSearchType;
 use App\Module\Admin\DTO\NotificationSearchDTO;
 use App\Repository\Account\NotificationRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormInterface;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;

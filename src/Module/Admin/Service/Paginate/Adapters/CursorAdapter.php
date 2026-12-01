@@ -8,6 +8,26 @@ use Override;
 class CursorAdapter extends PaginateAdapter{
 
     #[Override]
+    public function initialize(
+        \Doctrine\ORM\EntityRepository $repository,
+        array $where,
+        array $orderBy,
+        int $limit = 20
+    ) {
+        if (
+            array_keys($orderBy) !== ['id']
+            || !in_array(strtoupper($orderBy['id']), ['ASC', 'DESC'], true)
+        ) {
+            throw new \InvalidArgumentException(
+                'Cursor pagination requires exclusive ID sorting. Use OffsetMode otherwise.'
+            );
+        }
+
+        parent::initialize($repository, $where, $orderBy, $limit);
+    }
+
+
+    #[Override]
     protected function fetchItems(?string $link = null)
     {
         $this->hasFetched = true;
@@ -38,7 +58,11 @@ class CursorAdapter extends PaginateAdapter{
         if($cursor)
         {
             $compare = $this->cursorComparison($isForward);
-            $qb->andWhere('q.id '.$compare.' :cursorId')->setParameter('cursorId',$cursor);
+            $qb->andWhere('q.id '.$compare.' :cursorId')->setParameter(
+                'cursorId',
+                \Symfony\Component\Uid\Ulid::fromString($cursor),
+                \Symfony\Bridge\Doctrine\Types\UlidType::NAME
+            );
         }
 
         $this->addWhere($qb);
@@ -50,18 +74,22 @@ class CursorAdapter extends PaginateAdapter{
             $this->cachedItems = array_reverse($this->cachedItems);
         }
 
-        if(count($this->cachedItems) == $this->limit)
-        {
-            $this->links['next'] = $this->getNextPageLink(end($this->cachedItems)->getId());
-        }else {
-            $this->links['next']  = null;
+        if ($this->cachedItems === []) {
+            $this->links['next'] = null;
+            $this->links['prev'] = null;
+            return;
         }
-        if(count($this->cachedItems) > 0)
-        {
-            $this->links['prev']  = $cursor == null ? null : $this->getPrevPageLink($this->cachedItems[0]->getId());
-        }else {
-            $this->links['prev']  = null;
-        }
+
+        $first = $this->cachedItems[0];
+        $last = $this->cachedItems[array_key_last($this->cachedItems)];
+
+        $this->links['next'] = $this->getNextPageLink(
+            (string) $last->getId()
+        );
+
+        $this->links['prev'] = $this->getPrevPageLink(
+            (string) $first->getId()
+        );
     }
 
     #[Override]
@@ -72,7 +100,11 @@ class CursorAdapter extends PaginateAdapter{
 
         if($cursor)
         {
-            $qb->andWhere('q.id '.$this->cursorComparison(true).' :cursorId')->setParameter('cursorId',$cursor);
+            $qb->andWhere('q.id '.$this->cursorComparison(true).' :cursorId')->setParameter(
+                'cursorId',
+                \Symfony\Component\Uid\Ulid::fromString($cursor),
+                \Symfony\Bridge\Doctrine\Types\UlidType::NAME
+            );
         }
 
         $this->addWhere($qb);
@@ -90,7 +122,11 @@ class CursorAdapter extends PaginateAdapter{
 
         if($cursor)
         {
-            $qb->andWhere('q.id '.$this->cursorComparison(false).' :cursorId')->setParameter('cursorId',$cursor);
+            $qb->andWhere('q.id '.$this->cursorComparison(false).' :cursorId')->setParameter(
+                'cursorId',
+                \Symfony\Component\Uid\Ulid::fromString($cursor),
+                \Symfony\Bridge\Doctrine\Types\UlidType::NAME
+            );
         }
 
         $this->addWhere($qb);

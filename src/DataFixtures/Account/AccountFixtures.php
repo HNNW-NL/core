@@ -8,14 +8,27 @@ use Doctrine\Persistence\ObjectManager;
 use App\Entity\Account\Account;
 use App\Entity\Common\Status;
 use Doctrine\Common\DataFixtures\DependentFixtureInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 class AccountFixtures extends Fixture implements DependentFixtureInterface
 {
     public const TEST_ACCOUNT_REFERENCE = 'test-account';
     public const ADMIN_ACCOUNT_REFERENCE = 'admin-account';
 
+    public function __construct(
+        #[Autowire('%kernel.environment%')]
+        private readonly string $environment,
+    ) {
+    }
+
     public function load(ObjectManager $manager): void
     {
+        if (!in_array($this->environment, ['dev', 'test'], true)) {
+            throw new \LogicException(
+                'Test account fixtures are restricted to dev and test.'
+            );
+        }
+
         $account = new Account();
         $account->setUsername("TestUser");
         $account->setEmail("Test@test.nl");

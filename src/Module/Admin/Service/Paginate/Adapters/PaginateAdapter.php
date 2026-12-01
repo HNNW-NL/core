@@ -134,29 +134,53 @@ abstract class PaginateAdapter implements PaginateAdapterInterface{
 
     protected function addWhere(QueryBuilder $qb)
     {
-        foreach($this->where[0] as $where)
-        {
-
-            if($where != null)
-            {
-                $value = $where[0];
-                $compare = $where[1];
-                $alias = $where[2];
-                $key = $where[3];
-
-                if ($value !== null && $value !== '')
-                {
-                    $whereQuery = $alias.'.'.$key;
-                    $parameter = uniqid('parameter');
-                    $qb->andWhere($whereQuery .' '.$compare.' :'. $parameter)
-                        ->setParameter($parameter, $value);
-                }
-            }
+        foreach ($this->where[1] as $column => $alias) {
+            $qb->join('q.'.$column, $alias);
         }
 
-        foreach($this->where[1] as $key => $value)
-        {
-            $qb->join('q.'.$key ,$value);
+        foreach ($this->where[0] as $where) {
+            if ($where === null) {
+                continue;
+            }
+
+            [$value, $compare, $alias, $key] = $where;
+            $type = $where[4] ?? null;
+            $field = $alias.'.'.$key;
+
+            if (in_array($compare, ['IS NULL', 'IS NOT NULL'], true)) {
+                $qb->andWhere($field.' '.$compare);
+                continue;
+            }
+
+            if ($value === null || $value === '') {
+                continue;
+            }
+
+            if (!in_array($compare, [
+                '=', '!=', '<>', '>', '<', '>=', '<=', 'LIKE',
+            ], true)) {
+                throw new \InvalidArgumentException(
+                    'Unsupported filter comparison.'
+                );
+            }
+
+            $parameter = uniqid('parameter');
+
+            if ($type === 'datetime_immutable') {
+                $value = new \DateTimeImmutable($value);
+            }
+
+            if ($type === 'ulid') {
+                $value = \Symfony\Component\Uid\Ulid::fromString($value);
+            }
+
+            $qb->andWhere($field.' '.$compare.' :'.$parameter);
+
+            if ($type !== null) {
+                $qb->setParameter($parameter, $value, $type);
+            } else {
+                $qb->setParameter($parameter, $value);
+            }
         }
     }
 }

@@ -39,14 +39,12 @@
                         <th>Type</th>
                         <th>Title</th>
                         <th>Message</th>
-                        <th>Route</th>
                         <th>Gelezen op</th>
                         <th>Gemaakt op</th>
-                        <th>DataJson</th>
                     </thead>
                     <tbody>
                     {% if notifications is empty %}
-                        <tr><td Colspan="9">Geen notificaties</td></tr>
+                        <tr><td colspan="7">Geen notificaties</td></tr>
                     {% else %}
                         {% for notification in notifications %}
                             <tr>
@@ -55,10 +53,8 @@
                                 <td>{{ notification.type }}</td>
                                 <td>{{ notification.title }}</td>
                                 <td>{{ notification.message}}</td>
-                                <td>{{ notification.route }}</td>
                                 <td>{{ notification.readAt ? notification.readAt|date('d-m-Y H:i') : '-' }}</td>
                                 <td>{{ notification.createdAt|date('d-m-Y H:i') }}</td>
-                                <td>{{ notification.dataJson|json_encode }}</td>
                             </tr>
                         {% endfor %}
 

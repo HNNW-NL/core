@@ -30,9 +30,9 @@
             </thead>
             <tbody>
             {% if this.results is empty and this.hasSearched %}
-                <tr><td Colspan="9">Geen resultaten gevonden</td></tr>
+                <tr><td colspan="{{ displayFields|length }}">Geen resultaten gevonden</td></tr>
             {% elseif this.hasSearched == false %}
-                <tr><td Colspan="9">Klik op zoeken om resultaten te vinden</td></tr>
+                <tr><td colspan="{{ displayFields|length }}">Klik op zoeken om resultaten te vinden</td></tr>
             {% else %}
                 {% for result in this.results %}
                     {% set loopIndex = loop.index0 %}
@@ -61,10 +61,11 @@
                     {% elseif key == 'next'%}
                         <button data-loading='hide' data-action="live#action" data-live-action-param='navigate' data-live-link-param="{{ value }}">Volgende pagina</button>
                     {% else %}
-                        {% if key-1 == currentPage %}
-                            <span class="currentPage">{{ key-1 }}</span>
-                        {% endif %}
+                        {% if key == currentPage %}
+                            <span class="currentPage">{{ key }}</span>
+                        {% else %}
                         <button data-loading='hide' data-action="live#action" data-live-action-param='navigate' data-live-link-param="{{ value }}">{{key}}</button>
+{% endif %}
                     {% endif %}
             {% endif %}
 

@@ -9,14 +9,14 @@ use App\Module\Admin\Service\Paginate\Attributes as Paginate;
 
 class AuditLogSearchDTO
 {
-   #[Paginate\Where('createdAt','>')]
+   #[Paginate\Where('id','>=')]
    public ?DateTimeImmutable $startPeriod = null;
 
    #[Assert\Expression(
        "this.startPeriod == null or this.endPeriod == null or this.startPeriod <= this.endPeriod",
         message:"De einddatum moet na of hetzelfde als de startdatum zijn"
    )]
-   #[Paginate\Where('createdAt','<')]
+   #[Paginate\Where('id','<=')]
    public ?DateTimeImmutable $endPeriod = null;
 
    #[Paginate\Join('Account','actorAccount')]

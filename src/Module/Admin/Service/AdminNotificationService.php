@@ -16,6 +16,7 @@ final class AdminNotificationService
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly AuthorizationCheckerInterface $authorization,
+        private readonly AuditLogService $auditLogService,
     ) {
     }
 
@@ -49,9 +50,9 @@ final class AdminNotificationService
         if (
             $title === ''
             || mb_strlen($title) > 255
-            || $type === ''
-            || mb_strlen($type) > 50
+            || !in_array($type, CreateNotificationDTO::ALLOWED_TYPES, true)
             || $message === ''
+            || mb_strlen($message) > CreateNotificationDTO::MAX_MESSAGE_LENGTH
         ) {
             throw new \InvalidArgumentException(
                 'Controleer de titel, het type en het bericht.'
@@ -65,9 +66,25 @@ final class AdminNotificationService
             ->setType($type)
             ->setMessage($message);
 
-        $this->entityManager->persist($notification);
-        $this->entityManager->flush();
+        return $this->entityManager->wrapInTransaction(
+            function () use ($notification, $sender, $data, $type): Notification {
+                $this->entityManager->persist($notification);
 
-        return $notification;
+                $this->auditLogService->log(
+                    actorAccount: $sender,
+                    actorUsername: $sender->getUsername(),
+                    actorEmail: $sender->getEmail(),
+                    action: 'notification.create',
+                    entityType: Notification::class,
+                    entityId: (string) $notification->getId(),
+                    newValues: [
+                        'recipientAccountId' => (string) $data->account->getId(),
+                        'type' => $type,
+                    ],
+                );
+
+                return $notification;
+            }
+        );
     }
 }

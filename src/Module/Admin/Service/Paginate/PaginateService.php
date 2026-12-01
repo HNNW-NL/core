@@ -9,7 +9,6 @@ use App\Module\Admin\Service\Paginate\Adapters\PaginateAdapterMode;
 use App\Module\Admin\Service\Paginate\Attributes\Join;
 use App\Module\Admin\Service\Paginate\Attributes\Where;
 use BadFunctionCallException;
-use DateTime;
 use DateTimeInterface;
 use Doctrine\ORM\EntityRepository;
 use LogicException;
@@ -60,6 +59,14 @@ class PaginateService
         $this->repository = $repository;
         $this->limit = $limit;
         $this->where = (is_array($where)) ? $where : $this->toWhereArray($where);
+        if ($repository->getClassName() === \App\Entity\Account\Account::class) {
+            $condition = [null, 'IS NULL', 'q', 'deletedAt', null];
+
+            if (!in_array($condition, $this->where[0], true)) {
+                $this->where[0][] = $condition;
+            }
+        }
+
         $this->orderBy = $orderBy;
         $this->isInitialized = true;
         $this->adapter->initialize($this->repository,$this->where,$this->orderBy,$this->limit);
@@ -82,10 +89,7 @@ class PaginateService
             default:
                 throw new UnexpectedValueException("Unexpected value of mode");
         }
-        if($this->isInitialized)
-        {
-            $this->adapter->initialize($this->repository,$this->where,$this->orderBy,$this->limit);
-        }
+        $this->isInitialized = false;
 
     }
 
@@ -138,61 +142,107 @@ class PaginateService
         return $this->adapter->getLinks();
     }
 
-    private function toWhereArray(object $where) : array
+    private function toWhereArray(object $where): array
     {
-        $whereArray = [[],[]];
-        $value = null;
+        $whereArray = [[], []];
 
-        foreach($where as $key => $value)
-        {
-            $compare = '=';
-            $property = new ReflectionProperty($where::class, $key);
-            $alias = 'q';
-
-            $joinAttributes = $property->getAttributes(Join::class);
-            if(count($joinAttributes) > 0)
-            {
-                $arguments = $joinAttributes[0]->getArguments();
-                $alias = $arguments[0];
-                $whereArray[1][$arguments[1]] = $arguments[0];
-
-                if(is_object($value))
-                {
-                    if(method_exists($value,'getId'))
-                    {
-                        $value = (string) $value->getId();
-                    }else{
-                        throw new BadFunctionCallException("Expected object to have method 'getId'");
-                    }
-                }
-                array_push($whereArray[0],[$value,'=',$alias,'id']);
+        foreach ($where as $key => $value) {
+            if ($value === null || $value === '') {
+                continue;
             }
 
-            if(is_object($value))
-            {
-                if(is_subclass_of($value,DateTimeInterface::class))
-                {
-                    $value = $value->format(DateTime::RFC3339);
-                }else if(method_exists($value,'getId')){
-                     $value = $value->getId();
-                }else{
+            $property = new ReflectionProperty($where::class, $key);
+            $joinAttributes = $property->getAttributes(Join::class);
+            $whereAttributes = $property->getAttributes(Where::class);
+
+            $alias = 'q';
+            $compare = '=';
+            $type = null;
+
+            if ($joinAttributes !== []) {
+                $join = $joinAttributes[0]->newInstance();
+
+                if (!is_object($value) || !method_exists($value, 'getId')) {
+                    throw new BadFunctionCallException(
+                        "Expected an entity with a getId() method"
+                    );
+                }
+
+                $alias = $join->table;
+                $whereArray[1][$join->column] = $alias;
+
+                $value = $value->getId();
+                $key = 'id';
+            } elseif ($whereAttributes !== []) {
+                $attribute = $whereAttributes[0]->newInstance();
+                $key = $attribute->column;
+                $compare = $attribute->compare;
+            }
+
+            if ($value instanceof DateTimeInterface) {
+                if ($key === 'id' && in_array($compare, ['>=', '<='], true)) {
+                    $value = $this->createUlidBoundary(
+                        $value,
+                        $compare === '<='
+                    );
+                    $type = 'ulid';
+                } else {
+                    $value = $value->format('Y-m-d\TH:i:s.uP');
+                    $type = 'datetime_immutable';
+                }
+            } else {
+                if (is_object($value) && method_exists($value, 'getId')) {
+                    $value = $value->getId();
+                }
+
+                if ($value instanceof \Symfony\Component\Uid\Ulid) {
+                    $value = (string) $value;
+                    $type = 'ulid';
+                } elseif (is_object($value)) {
                     $value = (string) $value;
                 }
             }
 
-            $whereAttributes = $property->getAttributes(Where::class);
-            if(count($whereAttributes) > 0)
-            {
-                $arguments = $whereAttributes[0]->getArguments();
-                $key = $arguments[0];
-                $compare = $arguments[1];
-                array_push($whereArray[0],[$value,$compare,$alias,$key]);
-
-            } else if(count($joinAttributes) == 0){
-                array_push($whereArray[0],[$value,$compare,$alias,$key]);
-            }
+            $whereArray[0][] = [
+                $value,
+                $compare,
+                $alias,
+                $key,
+                $type,
+            ];
         }
 
         return $whereArray;
+    }
+
+    private function createUlidBoundary(
+        DateTimeInterface $date,
+        bool $upper
+    ): string {
+        $milliseconds = ((int) $date->format('U') * 1000)
+            + (int) $date->format('v');
+
+        if ($milliseconds < 0 || $milliseconds > 281474976710655) {
+            throw new \InvalidArgumentException(
+                'Date is outside the supported ULID timestamp range.'
+            );
+        }
+
+        $hex = str_pad(
+            dechex($milliseconds),
+            12,
+            '0',
+            STR_PAD_LEFT
+        );
+
+        $hex .= str_repeat($upper ? 'f' : '0', 20);
+
+        return (string) \Symfony\Component\Uid\Ulid::fromString(
+            substr($hex, 0, 8).'-'.
+            substr($hex, 8, 4).'-'.
+            substr($hex, 12, 4).'-'.
+            substr($hex, 16, 4).'-'.
+            substr($hex, 20, 12)
+        );
     }
 }

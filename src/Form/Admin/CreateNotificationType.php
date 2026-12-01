@@ -4,7 +4,7 @@ namespace App\Form\Admin;
 
 use App\Form\Account\AccountAutocompleteField;
 use App\Module\Admin\DTO\CreateNotificationDTO;
-use App\Module\Admin\DTO\NotificationSearchDTO;
+use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -20,8 +20,18 @@ class CreateNotificationType extends AbstractType
             ['multiple' => false,
             'attr' => ['required' => true]])
             ->add('title', TextType::class)
-            ->add('type', TextType::class)
-            ->add('message', TextareaType::class)
+            ->add('type', ChoiceType::class, [
+                'choices' => array_combine(
+                    CreateNotificationDTO::ALLOWED_TYPES,
+                    CreateNotificationDTO::ALLOWED_TYPES
+                ),
+                'placeholder' => 'Selecteer een notificatietype',
+            ])
+            ->add('message', TextareaType::class, [
+                'attr' => [
+                    'maxlength' => CreateNotificationDTO::MAX_MESSAGE_LENGTH,
+                ],
+            ])
         ;
     }
 

@@ -7,27 +7,36 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 class CreateNotificationDTO
 {
+    public const MAX_MESSAGE_LENGTH = 5000;
+
+    public const ALLOWED_TYPES = [
+        'info',
+        'warning',
+        'success',
+    ];
+
    #[Assert\NotNull]
    public ?Account $account  = null;
 
-   public ?Account $senderAccount = null;
 
    #[Assert\NotBlank]
    #[Assert\Length(
         max: 255,
-        maxMessage: 'De title mag maximaal {{ limit }} tekenes lang zijn',
+        maxMessage: 'De titel mag maximaal {{ limit }} tekens lang zijn',
     )]
    public string $title  = '';
 
     #[Assert\NotBlank]
     #[Assert\Length(
         max: 50,
-        maxMessage: 'Het type mag maximaal {{ limit }} tekenes lang zijn',
+        maxMessage: 'Het type mag maximaal {{ limit }} tekens lang zijn',
     )]
-   public string $type = '';
+    #[Assert\Choice(choices: self::ALLOWED_TYPES)]
+    public string $type = '';
 
    #[Assert\NotBlank]
-   public string $message = '';
+    #[Assert\Length(max: self::MAX_MESSAGE_LENGTH)]
+    public string $message = '';
 
 
 }

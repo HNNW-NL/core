@@ -83,7 +83,8 @@ class Search extends AbstractController
     #[LiveProp]
     public int $limit = 20;
 
-    public int $currentPage = -1;
+    #[LiveProp]
+    public int $currentPage = 1;
 
     public function __construct(private EntityManagerInterface $entityManager, private PaginateService $paginate,
     private ObjectMapperInterface $objectMapper)
@@ -109,6 +110,23 @@ class Search extends AbstractController
         $this->denyAccessUnlessGranted($permission);
     }
 
+    private function resolvePaginationMode(): void
+    {
+        if (
+            $this->mode === PaginateAdapterMode::CursorMode
+            && (
+                array_keys($this->searchDTO->orderBy) !== ['id']
+                || !in_array(
+                    strtoupper($this->searchDTO->orderBy['id'] ?? ''),
+                    ['ASC', 'DESC'],
+                    true
+                )
+            )
+        ) {
+            $this->mode = PaginateAdapterMode::OffsetMode;
+        }
+    }
+
     protected function instantiateForm(): FormInterface
     {
         $this->assertSearchAccess();
@@ -124,6 +142,7 @@ class Search extends AbstractController
     public function postMount() : void
     {
         $this->assertSearchAccess();
+        $this->resolvePaginationMode();
 
         $displayFields =  get_class_vars($this->searchDTO->displayDTO);
 
@@ -168,6 +187,7 @@ class Search extends AbstractController
     public function search()
     {
         $this->assertSearchAccess();
+        $this->resolvePaginationMode();
 
         $this->submitForm();
         $form = $this->getForm();
@@ -194,6 +214,7 @@ class Search extends AbstractController
     public function navigate(#[LiveArg] string $link)
     {
         $this->assertSearchAccess();
+        $this->resolvePaginationMode();
 
         if (!$this->hasSearched || !in_array($link, $this->links ?? [], true)) {
             throw $this->createAccessDeniedException('Invalid pagination link.');
