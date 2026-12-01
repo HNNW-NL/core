@@ -2,9 +2,8 @@
 
 namespace App\Module\Org\Controller;
 
-use App\Entity\Account\Skill;
+use App\Module\Org\Service\ProjectSkillService;
 use App\Entity\Project\Project;
-use App\Entity\Project\ProjectSkill;
 use App\Entity\Account\Account;
 use App\Form\Org\CreateProjectType;
 use App\Module\Org\DTO\CreateProjectDTO;
@@ -20,7 +19,6 @@ use App\Module\Main\DTO\ChangeWorkPackageStatusDTO;
 use App\Repository\Project\ProjectRepository;
 use App\Repository\Project\ProjectParticipantRepository;
 use App\Security\Voter\ProjectVoter;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -111,9 +109,21 @@ final class OrganisationProjectsController extends AbstractController
         Request $request,
         ProjectRepository $projectRepository,
         ModifyProjectService $service,
-        EntityManagerInterface $entityManager,
+        ProjectSkillService $projectSkillService,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
+
+        if (
+            $request->isMethod('POST')
+            && $request->request->get('_action') === 'update_skills'
+        ) {
+            return $this->updateProjectSkills(
+                $id,
+                $project,
+                $request,
+                $projectSkillService
+            );
+        }
 
         $form = $this->createForm(
             ModifyProjectType::class,
@@ -144,18 +154,16 @@ final class OrganisationProjectsController extends AbstractController
             'id' => $id,
             'project' => $project,
             'form' => $form->createView(),
-            'availableSkills' => $entityManager->getRepository(Skill::class)->findBy([], ['name' => 'ASC']),
+            'availableSkills' => $projectSkillService->availableSkills(),
         ]);
     }
 
-    #[Route('/projects/modify/{id}/skills', name: 'modifyProject.skills', methods: ['POST'])]
-    public function updateProjectSkills(
+    private function updateProjectSkills(
         string $id,
+        Project $project,
         Request $request,
-        ProjectRepository $projectRepository,
-        EntityManagerInterface $entityManager,
+        ProjectSkillService $projectSkillService,
     ): RedirectResponse {
-        $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
 
         if (!$this->isCsrfTokenValid(
             'org_modify_project_skills_' . $project->getId(),
@@ -164,57 +172,15 @@ final class OrganisationProjectsController extends AbstractController
             throw $this->createAccessDeniedException('Invalid form token.');
         }
 
-        $submittedIds = $request->request->all()['skills'] ?? [];
-        if (!is_array($submittedIds)) {
-            throw new BadRequestHttpException('Invalid skills selection.');
+        try {
+            $projectSkillService->update(
+                $project,
+                $request->request->all()['skills'] ?? []
+            );
+        } catch (\InvalidArgumentException | \DomainException $exception) {
+            throw new BadRequestHttpException($exception->getMessage());
         }
 
-        $skillIds = [];
-        foreach ($submittedIds as $submittedId) {
-            if (!is_string($submittedId) || !Ulid::isValid($submittedId)) {
-                throw new BadRequestHttpException('Invalid skill selected.');
-            }
-
-            $skillIds[strtoupper($submittedId)] = Ulid::fromString($submittedId);
-        }
-        $skillIds = array_values($skillIds);
-
-        $skills = $skillIds === []
-            ? []
-            : $entityManager->getRepository(Skill::class)->findBy(['id' => $skillIds]);
-
-        if (count($skills) !== count($skillIds)) {
-            throw new BadRequestHttpException('One or more selected skills do not exist.');
-        }
-
-        $selectedSkills = [];
-
-        foreach ($skills as $skill) {
-            $selectedSkills[(string) $skill->getId()] = $skill;
-        }
-
-        foreach ($project->getSkills()->toArray() as $projectSkill) {
-            $skillId = (string) $projectSkill->getSkill()->getId();
-
-            if (!isset($selectedSkills[$skillId])) {
-                $project->getSkills()->removeElement($projectSkill);
-                $entityManager->remove($projectSkill);
-                continue;
-            }
-
-            unset($selectedSkills[$skillId]);
-        }
-
-        foreach ($selectedSkills as $skill) {
-            $projectSkill = new ProjectSkill();
-            $projectSkill->setProject($project);
-            $projectSkill->setSkill($skill);
-
-            $project->getSkills()->add($projectSkill);
-            $entityManager->persist($projectSkill);
-        }
-
-        $entityManager->flush();
         $this->addFlash('success', 'Project skills updated.');
 
         return $this->redirectToRoute('org.modifyProject', ['id' => $id], Response::HTTP_SEE_OTHER);

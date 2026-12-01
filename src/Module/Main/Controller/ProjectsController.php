@@ -41,11 +41,37 @@ final class ProjectsController extends AbstractController
     #[Route('/{slug}', name: 'detail', methods: ['GET'])]
     public function detail(
         string $slug,
+        Request $request,
         ProjectRepository $projectRepository,
         CurrentProfileProvider $currentProfileProvider,
         \App\Module\Main\Service\ProjectApplyService $projectApplyService,
         \App\Module\Main\Service\ProjectLeaderDisplayService $projectLeaderDisplayService,
     ): Response {
+        if ($request->query->getBoolean('preview')) {
+            $this->denyAccessUnlessGranted('ROLE_ADMIN');
+
+            $project = $projectRepository->findOneUnpublishedBySlug($slug);
+
+            if (
+                $project === null
+                || $project->getDeletedAt() !== null
+                || $project->getOwnerOrganisation() === null
+                || $project->getOwnerOrganisation()->getDeletedAt() !== null
+            ) {
+                throw $this->createNotFoundException('Project niet gevonden.');
+            }
+
+            return $this->noStore($this->render('pages/main/projects/detail.html.twig', [
+                'slug' => $slug,
+                'project' => $project,
+                'previewMode' => true,
+                'application' => null,
+                'blocked' => null,
+                'isOpen' => false,
+                'projectLeaderDisplayName' => $projectLeaderDisplayService->getDisplayName($project),
+            ]));
+        }
+
         $project = $this->getProjectAndCheckViewAccess(
             $slug,
             $projectRepository,
@@ -63,37 +89,11 @@ final class ProjectsController extends AbstractController
         return $this->noStore($this->render('pages/main/projects/detail.html.twig', [
             'slug' => $slug,
             'project' => $project,
+            'previewMode' => false,
             'application' => $blocked?->application,
             'blocked' => $blocked,
             'isOpen' => $projectApplyService->isOpen($project),
             'projectLeaderDisplayName' => $projectLeaderDisplayService->getDisplayName($project),
-        ]));
-    }
-
-    #[Route('/{slug}/preview', name: 'preview', methods: ['GET'])]
-    public function preview(
-        string $slug,
-        ProjectRepository $projectRepository,
-    ): Response {
-        $this->denyAccessUnlessGranted('ROLE_ADMIN');
-
-        $project = $projectRepository->findOneUnpublishedBySlug($slug);
-
-        if (
-            $project === null
-            || $project->getOwnerOrganisation() === null
-            || $project->getOwnerOrganisation()->getDeletedAt() !== null
-        ) {
-            throw $this->createNotFoundException('Project niet gevonden.');
-        }
-
-        return $this->noStore($this->render('pages/main/projects/detail.html.twig', [
-            'slug' => $slug,
-            'project' => $project,
-            'previewMode' => true,
-            'application' => null,
-            'blocked' => null,
-            'isOpen' => false,
         ]));
     }
 

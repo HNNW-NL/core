@@ -46,8 +46,9 @@
             {% endif %}
 
             {% if project %}
-                <form method="post" action="{{ path('org.modifyProject.skills', { id: id }) }}">
+                <form method="post" action="{{ path('org.modifyProject', { id: id }) }}">
                     <input type="hidden" name="_token" value="{{ csrf_token('org_modify_project_skills_' ~ project.id) }}">
+                    <input type="hidden" name="_action" value="update_skills">
                     <fieldset class="modify-fields" aria-describedby="projectSkillsHelp">
                         <legend>Project skills</legend>
                         <div>

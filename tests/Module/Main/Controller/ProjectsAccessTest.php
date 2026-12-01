@@ -93,6 +93,42 @@ class ProjectsAccessTest extends WebTestCase
         $this->assertSelectorExists('nav[aria-label="Projectnavigatie"] a[href="/projects/public-project/work-packages"]');
     }
 
+
+    public function testUnpublishedProjectIsNotPubliclyAccessible(): void
+    {
+        $client = static::createClient();
+        $project = $this->createProject();
+        $project->unpublish();
+
+        $this->setProjectRepository('public-project', $project);
+
+        $client->request('GET', '/projects/public-project');
+
+        $this->assertResponseStatusCodeSame(404);
+    }
+
+    public function testDeletedOrganisationProjectIsNotAccessible(): void
+    {
+        $client = static::createClient();
+        $project = $this->createProject();
+        $project->getOwnerOrganisation()->softDelete();
+
+        $this->setProjectRepository('public-project', $project);
+
+        $client->request('GET', '/projects/public-project');
+
+        $this->assertResponseStatusCodeSame(404);
+    }
+
+    public function testAnonymousVisitorCannotPreviewProject(): void
+    {
+        $client = static::createClient();
+
+        $client->request('GET', '/projects/public-project?preview=1');
+
+        $this->assertResponseRedirects('/auth/login');
+    }
+
     private function createProject(): Project
     {
         $status = (new Status())->setName('published');
