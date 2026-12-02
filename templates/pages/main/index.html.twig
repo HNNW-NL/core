@@ -40,8 +40,12 @@
         <h1 id="hero-title">Breng vraag &amp; aanbod van werk bij elkaar — <br><span>open, transparant en samen.</span></h1>
         <p class="hero-text">Publiceer hulpvragen, vind expertise binnen en buiten je organisatie, werk veilig samen en bouw aan interdepartementale impact.</p>
         <div class="hero-actions">
-            <a class="button button-primary" href="{{ path('auth.register') }}">Nu aan de slag</a>
-            <a class="button button-secondary" href="https://hnnw.nl">Bezoek HNNW</a>
+            <a class="button button-primary" href="{{ path('main.projects.home') }}">Bekijk projecten</a>
+            {% if app.user %}
+                <a class="button button-secondary" href="{{ path('account.home') }}">Mijn account</a>
+            {% else %}
+                <a class="button button-secondary" href="{{ path('auth.register') }}">Nu aan de slag</a>
+            {% endif %}
         </div>
         <p class="hero-note">
             Actief in ontwikkeling
@@ -61,7 +65,7 @@
 </section>
 
 {# Core platform benefits. #}
-<section class="features" id="projects" aria-labelledby="features-title">
+<section class="features" id="features" aria-labelledby="features-title">
     <div class="container">
         <div class="section-heading">
             <p class="eyebrow">Waarom HNNW</p>
@@ -99,5 +103,48 @@
         </div>
         <a class="button button-primary" href="mailto:contact@hnnw.nl">Neem contact op</a>
     </div>
+</section>
+
+<section class="open-projects container" id="projects" aria-labelledby="open-projects-title">
+    <div class="open-projects-heading">
+        <div>
+            <p class="hnnw-eyebrow">Doe mee</p>
+            <h2 id="open-projects-title">Openbare projecten</h2>
+        </div>
+        <a class="open-projects-all" href="{{ path('main.projects.home') }}">Bekijk alle projecten</a>
+    </div>
+
+    {% if publicProjects is not empty %}
+        <div class="open-projects-grid">
+            {% for project in publicProjects %}
+                <article class="open-project-card">
+                    <h3><a href="{{ path('main.projects.detail', { slug: project.slug }) }}">{{ project.title }}</a></h3>
+                    <p class="open-project-organisation">{{ project.organisationName }}</p>
+                    <p class="open-project-summary">{{ project.summary }}</p>
+                    {% if project.skills is not empty %}
+                        <p class="project-skills">Vaardigheden: {{ project.skills|join(', ') }}</p>
+                    {% endif %}
+                    <p class="project-location">
+                        {% if project.location %}
+                            {{ project.location }}
+                        {% elseif project.remotePossible %}
+                            Op afstand mogelijk
+                        {% else %}
+                            Locatie niet opgegeven
+                        {% endif %}
+                    </p>
+                    <p class="project-status">Status: {{ project.projectStatus == 'published' ? 'Gepubliceerd' : project.projectStatus }}</p>
+                    {% if project.canApply %}
+                        <p class="project-application-open">Aanmelden mogelijk</p>
+                    {% else %}
+                        <p class="project-application-closed">Aanmelden niet mogelijk</p>
+                    {% endif %}
+                    <a class="open-project-link" href="{{ path('main.projects.detail', { slug: project.slug }) }}">Bekijk project</a>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="open-projects-empty">Er zijn op dit moment geen openbare projecten beschikbaar.</p>
+    {% endif %}
 </section>
 {% endblock %}

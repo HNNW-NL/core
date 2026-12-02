@@ -104,6 +104,24 @@ final readonly class ProjectApplicationService
         return $result;
     }
 
+    public function isOpen(Project $project): bool
+    {
+        return \App\Service\Project\ProjectPublicationPolicy::isPublic($project)
+            && in_array(
+                strtolower(trim((string) $project->getStatus()?->getName())),
+                \App\Service\Project\ProjectPublicationPolicy::APPLICATION_STATUSES,
+                true,
+            )
+            && (
+                $project->getEndDate() === null
+                || $project->getEndDate() >= new \DateTimeImmutable('today')
+            )
+            && (
+                $project->getCapacity() === null
+                || $this->participants->countActiveProfiles($project) < $project->getCapacity()
+            );
+    }
+
     public function check(Project $project, Profile $profile, bool $refreshApplication = false): ?ProjectApplyResult
     {
         $account = $profile->getAccount();
@@ -113,15 +131,11 @@ final readonly class ProjectApplicationService
         if ($account->getEmailVerifiedAt() === null) {
             return new ProjectApplyResult(ProjectApplyStatus::EmailNotVerified, 'Bevestig eerst je e-mailadres.');
         }
-        if ($project->getOwnerAccount()?->getId() == $account->getId()) {
-            return new ProjectApplyResult(ProjectApplyStatus::NotOpen, 'Je kunt je niet aanmelden voor je eigen project.');
-        }
-        if (!ProjectVisibility::acceptsApplications($project, $this->participants->countActiveProfiles($project))
-            || ($project->getEndDate() !== null && $project->getEndDate() < new \DateTimeImmutable())) {
-            return new ProjectApplyResult(ProjectApplyStatus::NotOpen, 'Dit project staat niet open voor aanmeldingen.');
-        }
         if ($this->participants->isActiveParticipant($project, $profile)) {
             return new ProjectApplyResult(ProjectApplyStatus::AlreadyParticipant, 'Er bestaat al een actieve deelname voor dit project.');
+        }
+        if ($project->getOwnerAccount()?->getId() == $account->getId()) {
+            return new ProjectApplyResult(ProjectApplyStatus::NotOpen, 'Je kunt je niet aanmelden voor je eigen project.');
         }
         $existing = $this->findForProfile($project, $profile, $refreshApplication);
         if ($existing !== null && !$this->canResubmit($existing)) {
@@ -129,6 +143,13 @@ final readonly class ProjectApplicationService
                 : ($this->pending($existing) ? 'Je had je al aangemeld voor dit project. Status: '.$this->label($existing).'.' : 'Je eerdere aanvraag is al behandeld ('.$this->label($existing).').');
             return new ProjectApplyResult(ProjectApplyStatus::AlreadyApplied, $message, $existing);
         }
+        if (!$this->isOpen($project)) {
+            return new ProjectApplyResult(
+                ProjectApplyStatus::NotOpen,
+                'Dit project staat niet open voor aanmeldingen.'
+            );
+        }
+
         if ($this->statuses->findFirstByScopeAndNames(ApplicationWorkflow::APPLICATION_SCOPE, ApplicationWorkflow::PENDING_NAMES) === null) {
             return new ProjectApplyResult(ProjectApplyStatus::StatusNotFound, 'De aanvraagstatus is nog niet geconfigureerd.');
         }

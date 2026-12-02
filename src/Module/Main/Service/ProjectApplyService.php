@@ -15,6 +15,11 @@ final readonly class ProjectApplyService
     {
     }
 
+    public function isOpen(Project $project): bool
+    {
+        return $this->applications->isOpen($project);
+    }
+
     public function check(Project $project, Profile $profile): ?ProjectApplyResult
     {
         return $this->applications->check($project, $profile);
