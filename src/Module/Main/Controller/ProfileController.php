@@ -3,7 +3,7 @@
 namespace App\Module\Main\Controller;
 
 use App\Entity\Account\Account;
-use Doctrine\ORM\EntityManagerInterface;
+use App\Module\Main\Service\PublicProfileService;
 use App\Module\Main\DTO\UpdateLocationDto;
 use App\Module\Main\Service\LocationService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -23,55 +23,54 @@ final class ProfileController extends AbstractController
     }
 
     #[Route('/profile', name: 'app_profile', methods: ['GET'])]
-    public function index(): Response
-    {
+    public function index(
+        Request $request,
+        PublicProfileService $publicProfileService,
+    ): Response {
         $account = $this->getAccount();
-        $profile = $account?->getProfile();
 
-        return $this->render('pages/main/profile.html.twig', [
-            'slug' => $account?->getUsername() ?? 'profiel',
-            'profile' => $profile,
-            'guest_location' => $profile?->getLocation(),
-        ]);
+        if ($account === null) {
+            return $this->redirect('/auth/login');
+        }
+
+        return $this->renderProfile(
+            $account->getUsername(),
+            $request,
+            $publicProfileService,
+        );
     }
 
     #[Route('/profile/{slug}', name: 'main.profile', methods: ['GET'])]
-    public function viewProfile(string $slug): Response
-    {
-        /*
-         * TODO: Databasekoppeling activeren zodra er accounts bestaan.
-         *
-         * De publieke profielslug is altijd de username van het account.
-         *
-         * $account = $entityManager->getRepository(Account::class)->findOneBy([
-         *     'username' => $slug,
-         * ]);
-         *
-         * if ($account === null) {
-         *     throw $this->createNotFoundException('Gebruiker niet gevonden.');
-         * }
-         *
-         * $profile = $account->getProfile();
-         *
-         * if ($profile === null) {
-         *     throw $this->createNotFoundException('Profiel niet gevonden.');
-         * }
-         *
-         * return $this->render('pages/main/profile.html.twig', [
-         *     'slug' => $account->getUsername(),
-         *     'profile' => $profile,
-         *     'guest_location' => $profile->getLocation(),
-         * ]);
-         */
-
-        // Tijdelijke weergave zonder databasegegevens.
-        return $this->render('pages/main/profile.html.twig', [
-            'slug' => $slug,
-            'profile' => null,
-            'guest_location' => null,
-        ]);
+    public function viewProfile(
+        string $slug,
+        Request $request,
+        PublicProfileService $publicProfileService,
+    ): Response {
+        return $this->renderProfile($slug, $request, $publicProfileService);
     }
 
+    private function renderProfile(
+        string $slug,
+        Request $request,
+        PublicProfileService $publicProfileService,
+    ): Response {
+        $data = $publicProfileService->loadFromRequest(
+            $slug,
+            $this->getAccount(),
+            $request,
+        );
+
+        $response = $this->render('pages/main/profile.html.twig', [
+            'slug' => $data['username'],
+            'publicProfile' => $data,
+            'guest_location' => $data['location'],
+        ]);
+
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+
+        return $response;
+    }
 
     #[Route('/profile/location', name: 'profile_update_location', methods: ['POST'])]
     public function updateLocation(

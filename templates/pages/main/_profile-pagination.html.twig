@@ -1,0 +1,28 @@
+{% if pagination and pagination.pages > 1 %}
+    <nav class="profile-pagination" aria-label="Paginering">
+        {% set parameter = paginationKey ~ '_page' %}
+        {% set query = app.request.query.all %}
+
+        {% if pagination.page > 1 %}
+            <a href="{{ path('main.profile', query|merge({
+                slug: publicProfile.username,
+                (parameter): pagination.page - 1
+            })) }}#{{ anchor }}">
+                ← Vorige
+            </a>
+        {% endif %}
+
+        <span aria-current="page">
+            {{ pagination.page }} / {{ pagination.pages }}
+        </span>
+
+        {% if pagination.page < pagination.pages %}
+            <a href="{{ path('main.profile', query|merge({
+                slug: publicProfile.username,
+                (parameter): pagination.page + 1
+            })) }}#{{ anchor }}">
+                Volgende →
+            </a>
+        {% endif %}
+    </nav>
+{% endif %}

@@ -187,7 +187,7 @@ body {
                         }
 
                         #pi-website {
-                            #piw-link {
+                            .piw-link {
                                 display: flex;
                                 white-space: nowrap;
                                 width: fit-content;
@@ -1082,7 +1082,7 @@ body {
                         }
 
                         #pi-website {
-                            #piw-link {
+                            .piw-link {
                                 max-width: 100%;
                                 align-items: center;
                                 white-space: normal;
@@ -1409,6 +1409,58 @@ body {
 
                     .e-footer, .edu-footer, .l-footer, .s-footer {
                         margin: 1rem -.75rem -.75rem;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Database-backed profile pagination */
+
+body {
+    main {
+        #inner-main {
+            #profile {
+                .profile-pagination {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex-wrap: wrap;
+                    gap: .75rem;
+                    margin-top: 1rem;
+
+                    a, span {
+                        padding: .5rem .75rem;
+                    }
+
+                    a {
+                        color: var(--hnnw-yellow-500);
+                        text-decoration: none;
+
+                        &:hover {
+                            text-decoration: underline;
+                        }
+                    }
+                }
+
+                #pi-website {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: .5rem 1rem;
+                }
+
+                #profile-projects {
+                    .s-item {
+                        padding: .75rem 0;
+
+                        a {
+                            color: inherit;
+
+                            &:hover {
+                                text-decoration: underline;
+                            }
+                        }
                     }
                 }
             }

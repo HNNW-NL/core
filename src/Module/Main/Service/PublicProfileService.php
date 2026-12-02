@@ -26,7 +26,12 @@ final readonly class PublicProfileService
     public const PROJECT_PAGE_SIZE = 20;
     public const SECTION_PAGE_SIZE = 5;
 
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(
+        private EntityManagerInterface $em,
+        private DemoProfileService $demoProfileService,
+        #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%kernel.environment%')]
+        private string $environment,
+    )
     {
     }
 
@@ -34,7 +39,7 @@ final readonly class PublicProfileService
     {
         $account = $profile->getAccount();
         return $profile->getDeletedAt() === null && $account !== null && $account->getDeletedAt() === null
-            && ($viewer?->getId() == $account->getId() || $account->getSetting()?->getProfileVisibility() === 'public');
+            && (($viewer?->getId()->equals($account->getId()) ?? false) || $account->getSetting()?->getProfileVisibility() === 'public');
     }
 
     public function summary(Profile $profile, ?Account $viewer): array
@@ -69,6 +74,14 @@ final readonly class PublicProfileService
 
     public function loadFromRequest(string $username, ?Account $viewer, Request $request): array
     {
+        if ($username === DemoProfileService::USERNAME) {
+            if ($this->environment !== 'dev') {
+                throw new NotFoundHttpException('Profiel niet beschikbaar.');
+            }
+
+            return $this->demoProfileService->load();
+        }
+
         $pages = [];
         foreach (['experience', 'education', 'certificates', 'skills', 'socialLinks', 'receivedRecommendations', 'givenRecommendations'] as $key) {
             $pages[$key] = $request->query->getInt($key.'_page', 1);
@@ -88,7 +101,7 @@ final readonly class PublicProfileService
         if ($profile === null || !$this->canView($profile, $viewer)) {
             throw new NotFoundHttpException('Profiel niet beschikbaar.');
         }
-        $owner = $viewer?->getId() == $account->getId();
+        $owner = ($viewer?->getId()->equals($account->getId()) ?? false);
         // Voor de biografie bestaat geen sectiebit; daarvoor geldt profile_visibility.
         $visible = static fn (?ProfileVisibilityPermission $section): bool => $owner
             || ($section === null
@@ -109,7 +122,29 @@ final readonly class PublicProfileService
             'skills' => [], 'experience' => [], 'experienceGroups' => [], 'education' => [], 'certificates' => [], 'socialLinks' => [],
             'receivedRecommendations' => [], 'givenRecommendations' => [], 'suggestions' => [],
             'topSkills' => [], 'pagination' => [],
+            'affiliations' => [],
         ];
+        if ($visible(ProfileVisibilityPermission::EXPERIENCE)) {
+            $current = $profile->getCurrentExperience();
+
+            if ($current !== null
+                && $current->getDeletedAt() === null
+                && $current->getProfile()?->getId()->equals($profile->getId())
+                && $current->isCurrent()
+            ) {
+                $company = $current->getDisplayOrganisationName();
+
+                if ($company) {
+                    $data['affiliations'][] = [
+                        'name' => $company,
+                        'logo' => self::safeImageUrl(
+                            $current->getOrganisation()?->getLogoUrl()
+                        ),
+                    ];
+                }
+            }
+        }
+
         if ($visible(ProfileVisibilityPermission::SKILLS)) {
             $skills = $this->em->createQueryBuilder()
                 ->from(ProfileSkill::class, 'record')->innerJoin('record.skill', 'skill')
@@ -170,6 +205,17 @@ final readonly class PublicProfileService
                 ];
             }
         }
+        if ($data['education'] !== []) {
+            $education = $data['education'][0];
+
+            if ($education['school']) {
+                $data['affiliations'][] = [
+                    'name' => $education['school'],
+                    'logo' => $education['logo'],
+                ];
+            }
+        }
+
         if ($visible(ProfileVisibilityPermission::CERTIFICATIONS)) {
             $certificateQuery = $this->em->createQueryBuilder()->from(ProfileCertification::class, 'record')
                 ->andWhere('record.profile = :profile')->setParameter('profile', $profile->getId(), 'ulid')
