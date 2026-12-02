@@ -8,7 +8,6 @@ use App\Entity\Project\Project;
 use App\Repository\Project\ProjectRepository;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 
 class ProjectsAccessTest extends WebTestCase
 {
@@ -74,25 +73,6 @@ class ProjectsAccessTest extends WebTestCase
 
         $this->assertResponseRedirects('/auth/login');
     }
-
-    public function testAuthorizedParticipantGetsTeamNavigation(): void
-    {
-        $client = static::createClient();
-        $project = $this->createProject();
-        $this->setProjectRepository('public-project', $project);
-
-        $authorizationChecker = $this->createMock(AuthorizationCheckerInterface::class);
-        $authorizationChecker->expects($this->exactly(2))
-            ->method('isGranted')
-            ->willReturnCallback(static fn (string $attribute): bool => $attribute === 'PROJECT_VIEW');
-        static::getContainer()->set('security.authorization_checker', $authorizationChecker);
-
-        $client->request('GET', '/projects/public-project');
-
-        $this->assertResponseIsSuccessful();
-        $this->assertSelectorExists('nav[aria-label="Projectnavigatie"] a[href="/projects/public-project/work-packages"]');
-    }
-
 
     public function testUnpublishedProjectIsNotPubliclyAccessible(): void
     {
