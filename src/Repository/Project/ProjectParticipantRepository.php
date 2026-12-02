@@ -35,11 +35,12 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->setParameter('now', new \DateTimeImmutable())
             ->setParameter('activeStatuses', ['active', 'actief'])
             ->andWhere('participant.leftAt IS NULL')
-            ->setParameter('project', $project)
-            ->setParameter('profile', $profile)
+            ->setParameter('project', $project->getId(), 'ulid')
+            ->setParameter('profile', $profile->getId(), 'ulid')
             ->getQuery()
             ->getOneOrNullResult();
     }
+
     public function findActiveParticipantsByProjectAndProfile(Project $project, Profile $profile): array
     {
         return $this->createQueryBuilder('pp')
@@ -47,8 +48,8 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('pp.profile = :profile')
             ->andWhere('pp.leftAt IS NULL')
             ->andWhere('pp.joinedAt IS NOT NULL')
-            ->setParameter('project', $project)
-            ->setParameter('profile', $profile)
+            ->setParameter('project', $project->getId(), 'ulid')
+            ->setParameter('profile', $profile->getId(), 'ulid')
             ->orderBy('pp.joinedAt', 'DESC')
             ->getQuery()
             ->getResult();
@@ -88,7 +89,7 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->innerJoin('application.status', 'status')
             ->andWhere('application.project = :project')
             ->andWhere('application.deletedAt IS NULL')
-            ->setParameter('project', $project)
+            ->setParameter('project', $project->getId(), 'ulid')
             ->orderBy('application.lastModified', 'DESC')
             ->addOrderBy('application.id', 'DESC')
             ->getQuery()
@@ -112,7 +113,7 @@ class ProjectParticipantRepository extends ServiceEntityRepository
             ->andWhere('application.project = :project')
             ->andWhere('application.deletedAt IS NULL')
             ->setParameter('id', Ulid::fromString($applicationId), 'ulid')
-            ->setParameter('project', $project)
+            ->setParameter('project', $project->getId(), 'ulid')
             ->getQuery();
 
         // OR06-B: binnen een transactie blokkeert dit een gelijktijdige tweede behandeling van dezelfde aanvraag.

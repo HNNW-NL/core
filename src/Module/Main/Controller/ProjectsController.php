@@ -3,6 +3,8 @@
 namespace App\Module\Main\Controller;
 
 use App\Entity\Project\Project;
+use App\Service\Project\ProjectPublicationPolicy;
+use App\Module\Main\Service\PublicProjectListingService;
 use App\Module\Main\Handler\WorkPackageTaskEnrollmentHandler;
 use App\Module\Main\Service\CurrentProfileProvider;
 use App\Repository\Project\PackageTaskRepository;
@@ -24,35 +26,75 @@ use App\Module\Main\Handler\ProjectApplyHandler;
 final class ProjectsController extends AbstractController
 {
     #[Route('', name: 'home', methods: ['GET'])]
-    public function index(ProjectRepository $projectRepository): Response
-    {
-        $projects = $projectRepository->createQueryBuilder('p')
-            ->andWhere('p.deletedAt IS NULL')
-            ->andWhere('p.publishedAt IS NOT NULL')
-            ->andWhere('p.visibility = :visibility')
-            ->setParameter('visibility', 'public')
-            ->orderBy('p.publishedAt', 'DESC')
-            ->getQuery()
-            ->getResult();
+    public function index(
+        Request $request,
+        PublicProjectListingService $publicProjectListingService,
+    ): Response {
+        $response = $this->render(
+            'pages/main/projects.html.twig',
+            $publicProjectListingService->getListing($request->query->all()),
+        );
 
-        return $this->render('pages/main/projects.html.twig', ['projects' => $projects]);
+        return $this->noStore($response);
     }
 
     #[Route('/{slug}', name: 'detail', methods: ['GET'])]
     public function detail(
         string $slug,
+        Request $request,
         ProjectRepository $projectRepository,
+        CurrentProfileProvider $currentProfileProvider,
+        \App\Module\Main\Service\ProjectApplyService $projectApplyService,
+        \App\Module\Main\Service\ProjectLeaderDisplayService $projectLeaderDisplayService,
     ): Response {
+        if ($request->query->getBoolean('preview')) {
+            $this->denyAccessUnlessGranted('ROLE_ADMIN');
+
+            $project = $projectRepository->findOneUnpublishedBySlug($slug);
+
+            if (
+                $project === null
+                || $project->getDeletedAt() !== null
+                || $project->getOwnerOrganisation() === null
+                || $project->getOwnerOrganisation()->getDeletedAt() !== null
+            ) {
+                throw $this->createNotFoundException('Project niet gevonden.');
+            }
+
+            return $this->noStore($this->render('pages/main/projects/detail.html.twig', [
+                'slug' => $slug,
+                'project' => $project,
+                'previewMode' => true,
+                'application' => null,
+                'blocked' => null,
+                'isOpen' => false,
+                'projectLeaderDisplayName' => $projectLeaderDisplayService->getDisplayName($project),
+            ]));
+        }
+
         $project = $this->getProjectAndCheckViewAccess(
             $slug,
             $projectRepository,
             true
         );
 
-        return $this->render('pages/main/projects/detail.html.twig', [
+        $profile = $this->getUser() !== null
+            ? $currentProfileProvider->getProfile()
+            : null;
+
+        $blocked = $profile !== null
+            ? $projectApplyService->check($project, $profile)
+            : null;
+
+        return $this->noStore($this->render('pages/main/projects/detail.html.twig', [
             'slug' => $slug,
             'project' => $project,
-        ]);
+            'previewMode' => false,
+            'application' => $blocked?->application,
+            'blocked' => $blocked,
+            'isOpen' => $projectApplyService->isOpen($project),
+            'projectLeaderDisplayName' => $projectLeaderDisplayService->getDisplayName($project),
+        ]));
     }
 
     #[Route('/{slug}/apply', name: 'apply', methods: ['GET', 'POST'])]
@@ -85,7 +127,7 @@ final class ProjectsController extends AbstractController
         $profile = $currentProfileProvider->getProfile();
 
         if ($profile === null) {
-            return $this->render('pages/main/projects/apply.html.twig', [
+            return $this->noStore($this->render('pages/main/projects/apply.html.twig', [
                 'slug' => $slug,
                 'project' => $project,
                 'form' => null,
@@ -93,7 +135,7 @@ final class ProjectsController extends AbstractController
                     ProjectApplyStatus::NoProfile,
                     'Je hebt een profiel nodig om je aan te melden.'
                 ),
-            ]);
+            ]));
         }
 
         $dto = new ProjectApplyDto();
@@ -119,12 +161,12 @@ final class ProjectsController extends AbstractController
             );
         }
 
-        return $this->render('pages/main/projects/apply.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/apply.html.twig', [
             'slug' => $slug,
             'project' => $project,
             'form' => $form,
             'blocked' => $projectApplyHandler->check($project, $profile),
-        ]);
+        ]));
     }
 
     #[Route('/{slug}/chat', name: 'chat', methods: ['GET'])]
@@ -137,10 +179,10 @@ final class ProjectsController extends AbstractController
             $projectRepository
         );
 
-        return $this->render('pages/main/projects/chat.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/chat.html.twig', [
             'slug' => $slug,
             'project' => $project,
-        ]);
+        ]));
     }
 
     #[Route('/{slug}/participants', name: 'participants', methods: ['GET'])]
@@ -154,11 +196,11 @@ final class ProjectsController extends AbstractController
             $projectRepository
         );
 
-        return $this->render('pages/main/projects/participants.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/participants.html.twig', [
             'slug' => $slug,
             'project' => $project,
             'overview' => $participantsService->overview($project),
-        ]);
+        ]));
     }
 
     #[Route('/{slug}/reviews', name: 'reviews', methods: ['GET'])]
@@ -171,10 +213,10 @@ final class ProjectsController extends AbstractController
             $projectRepository
         );
 
-        return $this->render('pages/main/projects/reviews.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/reviews.html.twig', [
             'slug' => $slug,
             'project' => $project,
-        ]);
+        ]));
     }
 
     #[Route('/{slug}/tasks', name: 'tasks', methods: ['GET'])]
@@ -188,14 +230,14 @@ final class ProjectsController extends AbstractController
             $projectRepository
         );
 
-        return $this->render('pages/main/projects/tasks.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/tasks.html.twig', [
             'slug' => $slug,
             'project' => $project,
             'packageTasks' => array_merge([], ...array_map(
                 static fn ($workPackage): array => $workPackage->getWorkPackageTasks()->toArray(),
                 $workPackageRepository->findActiveByProject($project)
             )),
-        ]);
+        ]));
     }
 
     #[Route('/{slug}/tasks/{taskId}/enroll', name: 'workPackages.enrollTask', methods: ['POST'])]
@@ -286,10 +328,10 @@ final class ProjectsController extends AbstractController
             $projectRepository
         );
 
-        return $this->render('pages/main/projects/updates.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/updates.html.twig', [
             'slug' => $slug,
             'project' => $project,
-        ]);
+        ]));
     }
 
     #[Route('/{slug}/work-packages', name: 'workPackages', methods: ['GET'])]
@@ -303,11 +345,11 @@ final class ProjectsController extends AbstractController
             $projectRepository
         );
 
-        return $this->render('pages/main/projects/work-packages.html.twig', [
+        return $this->noStore($this->render('pages/main/projects/work-packages.html.twig', [
             'slug' => $slug,
             'project' => $project,
             'workPackages' => $workPackageRepository->findActiveByProject($project),
-        ]);
+        ]));
     }
 
     /**
@@ -325,14 +367,35 @@ final class ProjectsController extends AbstractController
             throw $this->createNotFoundException('Project niet gevonden.');
         }
 
-        if ($allowPublicAccess && $project->getVisibility() === 'public' && $project->getPublishedAt() !== null) {
-            return $project;
+        if (
+            $project->getOwnerOrganisation() === null
+            || $project->getOwnerOrganisation()->getDeletedAt() !== null
+        ) {
+            throw $this->createNotFoundException('Project niet gevonden.');
         }
 
-        if (!$allowPublicAccess || $project->getVisibility() !== 'public' || $project->getPublishedAt() === null) {
-            $this->denyAccessUnlessGranted(ProjectVoter::VIEW, $project);
+        if ($allowPublicAccess) {
+            if (!ProjectPublicationPolicy::isPublished($project)) {
+                throw $this->createNotFoundException('Project niet gevonden.');
+            }
+
+            if (ProjectPublicationPolicy::isPublic($project)) {
+                return $project;
+            }
         }
+
+        $this->denyAccessUnlessGranted(ProjectVoter::VIEW, $project);
 
         return $project;
+    }
+
+    private function noStore(Response $response): Response
+    {
+        $response->setPrivate();
+        $response->setMaxAge(0);
+        $response->headers->set('Cache-Control', 'no-store, private, max-age=0, must-revalidate');
+        $response->headers->set('Pragma', 'no-cache');
+
+        return $response;
     }
 }

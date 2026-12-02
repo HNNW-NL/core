@@ -1,36 +1,128 @@
 {% extends 'layouts/main.base.html.twig' %}
 
-{# Page title meta tag #}
-{% block title %}Project {{ slug }} details{% endblock %}
-
-{# SEO #}
-{% block seoKeywords %}{% endblock %}
-{% block seoDescription %}{% endblock %}
+{% block title %}{{ project.title }}{% endblock %}
+{% block seoDescription %}{{ project.summary }}{% endblock %}
 {% block seoAuthor %}HNNW{% endblock %}
 
-{# CSS #}
-{% block stylesheets %}{% endblock %}
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset('assets/main/css/projects.css') }}">
+{% endblock %}
 
-{# JavaScript #}
-{% block javascript %}{% endblock %}
+{% block breadcrumbs %}
+    {% include 'pages/main/_breadcrumbs.html.twig' with {
+        currentPage: project.title,
+        parents: [
+            {
+                label: 'Projecten',
+                url: path('main.projects.home')
+            }
+        ]
+    } only %}
+{% endblock %}
 
-{# Page content #}
 {% block body %}
-    {% include "core/main/_project_navigation.html.twig" %}
-    <div class="content-panel">
-    <h2>{{ project.title }}</h2>
+    <div class="project-detail">
+        <div class="project-detail__container">
 
-    {% if project.summary %}
-        <p>{{ project.summary }}</p>
-    {% endif %}
+            {% if previewMode|default(false) %}
+                <p class="project-detail__preview-notice" role="status">Beheerderpreview: dit project is niet gepubliceerd en is alleen zichtbaar voor beheerders.</p>
+            {% endif %}
 
-    {% if project.visibility == 'public'
-        and project.publishedAt is not null
-        and project.deletedAt is null %}
-        <a href="{{ path('main.projects.apply', {slug: slug}) }}"
-           class="btn-primary">
-            Aanmelden voor dit project
-        </a>
-    {% endif %}
+            {% for type, messages in app.flashes %}
+                {% for message in messages %}
+                    <p class="project-detail__notice project-detail__notice--{{ type }}" role="status">{{ message }}</p>
+                {% endfor %}
+            {% endfor %}
+
+            <article>
+                <header class="project-detail__hero">
+                    <div class="project-detail__eyebrow">
+                        {{ project.ownerOrganisation.name|default('Organisatie') }}
+                    </div>
+                    <div class="project-detail__title-row">
+                        <h1>{{ project.title }}</h1>
+                        <span class="project-detail__status">{{ project.status.name|default('Status onbekend') }}</span>
+                    </div>
+                    {% if project.summary %}
+                        <p class="project-detail__summary">{{ project.summary }}</p>
+                    {% endif %}
+                </header>
+
+                {% if not previewMode|default(false) and is_granted('PROJECT_VIEW', project) %}
+                    {% include 'core/main/_project_navigation.html.twig' %}
+                {% endif %}
+
+                <div class="project-detail__layout">
+                    <section class="project-detail__content" aria-labelledby="project-description-heading">
+                        <h2 id="project-description-heading">Over dit project</h2>
+                        {% if project.description %}
+                            <div class="project-detail__description">{{ project.description }}</div>
+                        {% else %}
+                            <p>Er is nog geen uitgebreide beschrijving toegevoegd.</p>
+                        {% endif %}
+
+                        <h2>Gezochte vaardigheden</h2>
+                        {% if project.skills is not empty %}
+                            <ul>
+                                {% for projectSkill in project.skills %}
+                                    <li>
+                                        {{ projectSkill.skill.name }}
+                                        {% if projectSkill.required %}
+                                            (vereist)
+                                        {% endif %}
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                        {% else %}
+                            <p>Vaardigheden zijn niet opgegeven voor dit project.</p>
+                        {% endif %}
+                    </section>
+
+                    <aside class="project-detail__sidebar" aria-label="Projectgegevens">
+                        <h2>Projectgegevens</h2>
+                        <dl>
+                            <div>
+                                <dt>Organisatie</dt>
+                                <dd>{{ project.ownerOrganisation.name|default('Niet opgegeven') }}</dd>
+                            </div>
+                            <div>
+                                <dt>Projectleider</dt>
+                                <dd>{{ projectLeaderDisplayName|default('Niet openbaar beschikbaar') }}</dd>
+                            </div>
+                            <div>
+                                <dt>Locatie</dt>
+                                <dd>
+                                    {{ project.ownerOrganisation.location|default('Niet opgegeven') }}
+                                    {% if project.remotePossible %}<span class="project-detail__tag">Remote mogelijk</span>{% endif %}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Startdatum</dt>
+                                <dd>{{ project.startDate ? project.startDate|date('d-m-Y') : 'Niet opgegeven' }}</dd>
+                            </div>
+                            {% if project.endDate %}
+                                <div>
+                                    <dt>Einddatum</dt>
+                                    <dd>{{ project.endDate|date('d-m-Y') }}</dd>
+                                </div>
+                            {% endif %}
+                        </dl>
+
+                        {% if application|default(null) %}
+                            <p class="project-detail__application-status">
+                                Je aanvraagstatus: <strong>{{ application.status.name|default('In behandeling') }}</strong>
+                            </p>
+                            <a class="project-detail__button project-detail__button--secondary" href="{{ path('account.applications') }}">Bekijk mijn aanmeldingen</a>
+                        {% elseif blocked|default(null) %}
+                            <p class="project-detail__closed">{{ blocked.message }}</p>
+                        {% elseif isOpen|default(false) %}
+                            <a class="project-detail__button" href="{{ path('main.projects.apply', {slug: project.slug}) }}">Meld je aan</a>
+                        {% else %}
+                            <p class="project-detail__closed">Dit project is momenteel niet open voor aanmeldingen.</p>
+                        {% endif %}
+                    </aside>
+                </div>
+            </article>
+        </div>
     </div>
 {% endblock %}

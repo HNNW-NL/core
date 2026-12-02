@@ -5,6 +5,7 @@ namespace App\Module\Main\Service;
 use Doctrine\DBAL\LockMode;
 use App\Entity\Account\Profile;
 use App\Entity\Project\Project;
+use App\Service\Project\ProjectPublicationPolicy;
 use App\Entity\Project\ProjectApplication;
 use App\Repository\Project\ProjectParticipantRepository;
 use App\Module\Main\DTO\ProjectApplyDto;
@@ -25,19 +26,42 @@ final readonly class ProjectApplyService
     ) {
     }
 
-    public function check(Project $project, Profile $profile): ?ProjectApplyResult
+    public function isOpen(Project $project): bool
     {
         if (
-            $project->getVisibility() !== 'public'
-            || $project->getPublishedAt() === null
-            || $project->getDeletedAt() !== null
+            !ProjectPublicationPolicy::isPublic($project)
+            || !in_array(
+                strtolower(trim((string) $project->getStatus()?->getName())),
+                ProjectPublicationPolicy::APPLICATION_STATUSES,
+                true,
+            )
+            || (
+                $project->getEndDate() !== null
+                && $project->getEndDate() < new \DateTimeImmutable('today')
+            )
         ) {
-            return new ProjectApplyResult(
-                ProjectApplyStatus::NotOpen,
-                'Dit project neemt geen aanmeldingen aan.',
-            );
+            return false;
         }
 
+        if ($project->getCapacity() === null) {
+            return true;
+        }
+
+        $activeParticipants = (int) $this->projectParticipantRepository
+            ->createQueryBuilder('participant')
+            ->select('COUNT(participant.id)')
+            ->andWhere('participant.project = :project')
+            ->andWhere('participant.joinedAt IS NOT NULL')
+            ->andWhere('participant.leftAt IS NULL')
+            ->setParameter('project', $project->getId(), 'ulid')
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return $activeParticipants < $project->getCapacity();
+    }
+
+    public function check(Project $project, Profile $profile): ?ProjectApplyResult
+    {
         if ($this->projectParticipantRepository->isActiveParticipant($project, $profile)) {
             return new ProjectApplyResult(
                 ProjectApplyStatus::AlreadyParticipant,
@@ -52,6 +76,13 @@ final readonly class ProjectApplyService
                 ProjectApplyStatus::AlreadyApplied,
                 'Je hebt al een aanmelding voor dit project.',
                 $application,
+            );
+        }
+
+        if (!$this->isOpen($project)) {
+            return new ProjectApplyResult(
+                ProjectApplyStatus::NotOpen,
+                'Dit project neemt geen aanmeldingen aan.',
             );
         }
 
@@ -133,8 +164,8 @@ final readonly class ProjectApplyService
             ->from(ProjectApplication::class, 'application')
             ->where('application.project = :project')
             ->andWhere('application.profile = :profile')
-            ->setParameter('project', $project)
-            ->setParameter('profile', $profile)
+            ->setParameter('project', $project->getId(), 'ulid')
+            ->setParameter('profile', $profile->getId(), 'ulid')
             ->getQuery()
             ->setHint(\Doctrine\ORM\Query::HINT_REFRESH, true)
             ->getOneOrNullResult();

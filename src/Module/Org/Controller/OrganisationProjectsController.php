@@ -2,6 +2,7 @@
 
 namespace App\Module\Org\Controller;
 
+use App\Module\Org\Service\ProjectSkillService;
 use App\Entity\Project\Project;
 use App\Entity\Account\Account;
 use App\Form\Org\CreateProjectType;
@@ -20,6 +21,7 @@ use App\Repository\Project\ProjectParticipantRepository;
 use App\Security\Voter\ProjectVoter;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Ulid;
 use App\Security\Permission;
@@ -107,8 +109,21 @@ final class OrganisationProjectsController extends AbstractController
         Request $request,
         ProjectRepository $projectRepository,
         ModifyProjectService $service,
+        ProjectSkillService $projectSkillService,
     ): Response {
         $project = $this->getProjectAndCheckEditAccess($id, $projectRepository);
+
+        if (
+            $request->isMethod('POST')
+            && $request->request->get('_action') === 'update_skills'
+        ) {
+            return $this->updateProjectSkills(
+                $id,
+                $project,
+                $request,
+                $projectSkillService
+            );
+        }
 
         $form = $this->createForm(
             ModifyProjectType::class,
@@ -139,9 +154,37 @@ final class OrganisationProjectsController extends AbstractController
             'id' => $id,
             'project' => $project,
             'form' => $form->createView(),
+            'availableSkills' => $projectSkillService->availableSkills(),
         ]);
     }
 
+    private function updateProjectSkills(
+        string $id,
+        Project $project,
+        Request $request,
+        ProjectSkillService $projectSkillService,
+    ): RedirectResponse {
+
+        if (!$this->isCsrfTokenValid(
+            'org_modify_project_skills_' . $project->getId(),
+            (string) $request->request->get('_token', ''),
+        )) {
+            throw $this->createAccessDeniedException('Invalid form token.');
+        }
+
+        try {
+            $projectSkillService->update(
+                $project,
+                $request->request->all()['skills'] ?? []
+            );
+        } catch (\InvalidArgumentException | \DomainException $exception) {
+            throw new BadRequestHttpException($exception->getMessage());
+        }
+
+        $this->addFlash('success', 'Project skills updated.');
+
+        return $this->redirectToRoute('org.modifyProject', ['id' => $id], Response::HTTP_SEE_OTHER);
+    }
 
     #[Route('/projects/modify/{id}/matching', name: 'modifyProject.matching', methods: ['GET'])]
     public function modifyProjectMatching(
