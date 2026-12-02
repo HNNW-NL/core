@@ -89,6 +89,11 @@
                         </a>
                         {% endfor %}
                     </div>
+                        {% include 'pages/main/_profile-pagination.html.twig' with {
+                        pagination: publicProfile.pagination.socialLinks|default(null),
+                        paginationKey: 'socialLinks',
+                        anchor: 'basic-info'
+                    } %}
                     {% endif %}
 
                     <div id="pi-stats">
@@ -378,8 +383,8 @@
                 {% set givenRecommendations = publicProfile.givenRecommendations %}
 
                 <div id="r-tabs">
-                    <input type="radio" name="recommendation-tab" id="rt-received" checked>
-                    <input type="radio" name="recommendation-tab" id="rt-given">
+                    <input type="radio" name="recommendation-tab" id="rt-received" {% if app.request.query.get('recommendation_tab') != 'given' %}checked{% endif %}>
+                    <input type="radio" name="recommendation-tab" id="rt-given" {% if app.request.query.get('recommendation_tab') == 'given' %}checked{% endif %}>
 
                     <div id="rt-navigation">
                         <label for="rt-received">Ontvangen</label>
@@ -407,6 +412,12 @@
                         {% else %}
                             <p class="r-empty">Er zijn nog geen ontvangen aanbevelingen.</p>
                         {% endfor %}
+                        {% include 'pages/main/_profile-pagination.html.twig' with {
+                            pagination: publicProfile.pagination.receivedRecommendations|default(null),
+                            paginationKey: 'receivedRecommendations',
+                            anchor: 'recommendations',
+                            extraQuery: {recommendation_tab: 'received'}
+                        } %}
                     </div>
 
                     <div id="rt-given-content" class="rt-content">
@@ -429,6 +440,12 @@
                         {% else %}
                             <p class="r-empty">Er zijn nog geen gegeven aanbevelingen.</p>
                         {% endfor %}
+                        {% include 'pages/main/_profile-pagination.html.twig' with {
+                            pagination: publicProfile.pagination.givenRecommendations|default(null),
+                            paginationKey: 'givenRecommendations',
+                            anchor: 'recommendations',
+                            extraQuery: {recommendation_tab: 'given'}
+                        } %}
                     </div>
                 </div>
             </section>

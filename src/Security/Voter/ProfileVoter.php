@@ -6,6 +6,7 @@ namespace App\Security\Voter;
 
 use App\Entity\Account\Account;
 use App\Entity\Account\Profile;
+use App\Security\ProfileVisibility;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
@@ -26,25 +27,11 @@ final class ProfileVoter extends Voter
         TokenInterface $token,
         ?Vote $vote = null,
     ): bool {
-        if ($subject->getDeletedAt() !== null) {
-            return false;
-        }
-
-        $account = $subject->getAccount();
-
-        if ($account === null) {
-            return false;
-        }
-
         $viewer = $token->getUser();
 
-        if (
-            $viewer instanceof Account
-            && $viewer->getId()->equals($account->getId())
-        ) {
-            return true;
-        }
-
-        return $account->getSetting()?->getProfileVisibility() === 'public';
+        return ProfileVisibility::canView(
+            $subject,
+            $viewer instanceof Account ? $viewer : null,
+        );
     }
 }

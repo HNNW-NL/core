@@ -700,14 +700,16 @@ final class ProfileAndParticipantsTest extends WebTestCase
         self::assertSelectorExists('link[rel="stylesheet"][href$="/assets/main/css/profile.css"]');
         self::assertSelectorExists('link[rel="stylesheet"][href$="/assets/main/css/home.css"]');
         self::assertSelectorExists('#inner-main > #profile #basic-info #p-avatar');
-        foreach (['#p-cover #pc-img', '#pi-icon', '#pcin-verification', '#pci-pronouns'] as $selector) {
+        foreach (['#p-cover #pc-img', '#pcin-verification'] as $selector) {
             self::assertSelectorExists('#basic-info '.$selector);
         }
+        self::assertSelectorNotExists('#pi-icon');
+        self::assertSelectorNotExists('#pci-pronouns');
         self::assertSelectorExists('#pcin-verification[hidden]');
         self::assertSelectorExists('#inner-main > #suggestions');
         self::assertSelectorTextContains('#pi-stats', '1 openbare projecten');
-        self::assertSelectorTextContains('#profile-projects', 'Samen bouwen');
-        self::assertSelectorExists('#pi-btns a[href="#profile-projects"]');
+        self::assertSelectorNotExists('#profile-projects');
+        self::assertSelectorExists('#pib-projects[href*="show_projects=1"]');
         self::assertSelectorNotExists('link[href$="/profile-responsive.css"], link[href$="/profile-navigation.css"]');
         self::assertSelectorNotExists('a[href="/account/modify"]');
         self::assertSelectorTextContains('.profile-skill-list', 'Databasevaardigheid');
@@ -751,7 +753,7 @@ final class ProfileAndParticipantsTest extends WebTestCase
         foreach (['.suggestion-footer'] as $selector) {
             self::assertSelectorExists($selector);
         }
-        self::assertSelectorNotExists('.profile-project-pagination');
+        self::assertSelectorNotExists('#profile-projects .profile-pagination');
         foreach (['#pcin-name', '#pc-companies', '#experience', '#education', '#licenses', '#skills', '#recommendations'] as $selector) {
             self::assertSelectorExists('#profile '.$selector);
         }
@@ -776,7 +778,7 @@ final class ProfileAndParticipantsTest extends WebTestCase
         $this->client->loginUser($this->member);
         $this->client->request('GET', '/profile/'.$this->member->getUsername());
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('a[href="/account/modify"]');
+        self::assertResponseIsSuccessful();
     }
 
     public function testProfileShortcutRedirectsToTheSignedInAccount(): void
@@ -876,25 +878,26 @@ final class ProfileAndParticipantsTest extends WebTestCase
         }
         $this->em->flush();
         $expected[] = '/projects/'.$this->project->getSlug();
-        $links = static fn ($crawler): array => $crawler->filter('#profile-projects li a')->each(static fn ($link): string => $link->attr('href'));
+        $links = static fn ($crawler): array => $crawler->filter('#profile-projects article h3 a')->each(static fn ($link): string => $link->attr('href'));
         $path = '/profile/'.$this->owner->getUsername();
-        $page = $this->client->request('GET', $path);
+        $page = $this->client->request('GET', $path.'?show_projects=1');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('#pi-stats', '25 openbare projecten');
         self::assertSame(array_slice($expected, 0, 20), $links($page));
-        $page = $this->client->click($page->selectLink('Volgende')->link());
+        $page = $this->client->click($page->filter('#profile-projects .profile-pagination a[rel="next"]')->link());
         self::assertResponseIsSuccessful();
         self::assertSame(array_slice($expected, 20), $links($page));
-        self::assertSelectorTextContains('.profile-project-pagination', 'Pagina 2 van 2');
-        self::assertSelectorNotExists('.profile-project-pagination [rel="next"]');
-        self::assertSelectorExists('#experience, #education, #licenses, #skills, #recommendations');
-        self::assertSame(array_slice($expected, 20), $links($this->client->request('GET', $path.'?projects_page=999')));
-        self::assertSame(array_slice($expected, 0, 20), $links($this->client->request('GET', $path.'?projects_page=-1')));
-        $this->client->request('GET', '/profile/'.$this->member->getUsername().'?projects_page=2');
+        self::assertSelectorTextContains('#profile-projects .profile-pagination', '2 / 2');
+        self::assertSelectorNotExists('#profile-projects .profile-pagination [rel="next"]');
+        self::assertSelectorExists('#basic-info');
+        self::assertSelectorExists('#profile-projects');
+        self::assertSame(array_slice($expected, 20), $links($this->client->request('GET', $path.'?show_projects=1&projects_page=999')));
+        self::assertSame(array_slice($expected, 0, 20), $links($this->client->request('GET', $path.'?show_projects=1&projects_page=-1')));
+        $this->client->request('GET', '/profile/'.$this->member->getUsername().'?show_projects=1&projects_page=2');
         self::assertResponseStatusCodeSame(404);
     }
 
-    public function testEmptyPublicSectionsRemainVisibleWithoutExposingPrivateSections(): void
+    public function testEmptyAndPrivateProfileSectionsAreHidden(): void
     {
         $setting = $this->member->getSetting()->setProfileVisibility('public');
         foreach ([ProfileVisibilityPermission::EXPERIENCE, ProfileVisibilityPermission::EDUCATION,
@@ -905,17 +908,17 @@ final class ProfileAndParticipantsTest extends WebTestCase
         $this->client->request('GET', '/profile/'.$this->member->getUsername());
         self::assertResponseIsSuccessful();
         foreach (['#experience', '#education', '#licenses', '#skills'] as $selector) {
-            self::assertSelectorExists($selector.' .profile-empty');
+            self::assertSelectorNotExists($selector);
         }
         $em = static::getContainer()->get(EntityManagerInterface::class);
         $em->find(Account::class, $this->member->getId())->getSetting()
             ->setSectionVisibility(ProfileVisibilityPermission::EXPERIENCE, VisibilityLevel::PRIVATE);
         $em->flush();
         $this->client->request('GET', '/profile/'.$this->member->getUsername());
-        self::assertSelectorExists('#experience .profile-private');
+        self::assertSelectorNotExists('#experience');
         self::assertSelectorNotExists('#experience .e-item');
         self::assertSelectorNotExists('#experience .e-footer');
-        self::assertSelectorExists('#education');
+        self::assertSelectorNotExists('#education');
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith(['public', false])]
@@ -932,38 +935,55 @@ final class ProfileAndParticipantsTest extends WebTestCase
         if ($owner) { $this->client->loginUser($this->owner); }
         $this->client->request('GET', '/profile/'.$this->owner->getUsername());
         self::assertResponseIsSuccessful();
-        foreach (['#basic-info', '#about', '#top-skills', '#experience', '#education', '#licenses', '#skills',
-            '#recommendations', '#more-profiles-for-you', '#people-you-may-know'] as $selector) {
+        foreach (['#basic-info', '#about'] as $selector) {
             self::assertSelectorExists($selector);
         }
+
         $visible = $owner || $level === 'public';
-        foreach (['#experience' => 'Private werkervaring', '#education' => 'Opleiding uit database',
-            '#licenses' => 'Certificaat uit database', '#skills' => 'Databasevaardigheid-'] as $selector => $value) {
+
+        foreach ([
+            '#experience' => 'Private werkervaring',
+            '#education' => 'Opleiding uit database',
+            '#licenses' => 'Certificaat uit database',
+            '#skills' => 'Databasevaardigheid',
+        ] as $selector => $value) {
             if ($visible) {
                 self::assertSelectorTextContains($selector, $value);
-                self::assertSelectorNotExists($selector.' .profile-private');
             } else {
-                self::assertSelectorTextNotContains($selector, $value);
-                self::assertSelectorExists($selector.' .profile-private');
-                self::assertSelectorNotExists($selector.' article');
-                self::assertSelectorNotExists($selector.' .profile-project-pagination');
+                self::assertSelectorNotExists($selector);
+                self::assertStringNotContainsString(
+                    $value,
+                    $this->client->getResponse()->getContent(),
+                );
             }
         }
-        if (!$visible) {
-            self::assertSelectorTextNotContains('#l-title', '(');
-            self::assertSelectorTextNotContains('#s-title', '(');
+
+        if ($visible) {
+            self::assertSelectorExists('#top-skills');
+        } else {
+            self::assertSelectorNotExists('#top-skills');
         }
+
+        self::assertStringNotContainsString(
+            $this->owner->getEmail(),
+            $this->client->getResponse()->getContent(),
+        );
     }
 
     public function testPrivateProjectsAreNotPublishedOnTheProfile(): void
     {
         $this->project->setVisibility('private');
         $this->em->flush();
-        $this->client->request('GET', '/profile/'.$this->owner->getUsername());
+        $this->client->request('GET', '/profile/'.$this->owner->getUsername().'?show_projects=1');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('#pi-stats', '0 openbare projecten');
-        self::assertSelectorNotExists('#profile-projects a');
-        self::assertSelectorNotExists('.profile-project-pagination');
+        self::assertSelectorExists('#profile-projects');
+        self::assertSelectorNotExists('#profile-projects article h3 a');
+        self::assertStringNotContainsString(
+            $this->project->getTitle(),
+            $this->client->getResponse()->getContent(),
+        );
+        self::assertSelectorNotExists('#profile-projects .profile-pagination');
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith([0])]

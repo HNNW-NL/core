@@ -30,7 +30,7 @@ final class ProfileController extends AbstractController
         $account = $this->getAccount();
 
         if ($account === null) {
-            return $this->redirect('/auth/login');
+            return $this->redirectToRoute('auth.login');
         }
 
         return $this->renderProfile(
@@ -65,6 +65,10 @@ final class ProfileController extends AbstractController
             'publicProfile' => $data,
             'guest_location' => $data['location'],
         ]);
+
+        if (($data['isDemo'] ?? false) || ($data['canEdit'] ?? false)) {
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        }
 
         $response->setPrivate();
         $response->headers->addCacheControlDirective('no-store');

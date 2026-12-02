@@ -15,6 +15,7 @@ use App\Enum\ProfileVisibilityPermission;
 use App\Enum\VisibilityLevel;
 use App\Security\ProjectParticipation;
 use App\Security\ProjectVisibility;
+use App\Security\ProfileVisibility;
 use Symfony\Component\HttpFoundation\Request;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
@@ -37,9 +38,7 @@ final readonly class PublicProfileService
 
     public function canView(Profile $profile, ?Account $viewer): bool
     {
-        $account = $profile->getAccount();
-        return $profile->getDeletedAt() === null && $account !== null && $account->getDeletedAt() === null
-            && (($viewer?->getId()->equals($account->getId()) ?? false) || $account->getSetting()?->getProfileVisibility() === 'public');
+        return ProfileVisibility::canView($profile, $viewer);
     }
 
     public function summary(Profile $profile, ?Account $viewer): array
@@ -101,12 +100,9 @@ final readonly class PublicProfileService
         if ($profile === null || !$this->canView($profile, $viewer)) {
             throw new NotFoundHttpException('Profiel niet beschikbaar.');
         }
-        $owner = ($viewer?->getId()->equals($account->getId()) ?? false);
-        // Voor de biografie bestaat geen sectiebit; daarvoor geldt profile_visibility.
-        $visible = static fn (?ProfileVisibilityPermission $section): bool => $owner
-            || ($section === null
-                ? $account->getSetting()?->getProfileVisibility() === 'public'
-                : $account->getSetting()?->getSectionVisibility($section) === VisibilityLevel::PUBLIC);
+        $owner = ProfileVisibility::isOwner($profile, $viewer);
+        $visible = static fn (?ProfileVisibilityPermission $section): bool =>
+            ProfileVisibility::canViewSection($profile, $viewer, $section);
         $data = $this->summary($profile, $viewer) + [
             'biography' => $visible(null) ? $profile->getDescription() : null,
             'headline' => $visible(ProfileVisibilityPermission::HEADLINE) ? $profile->getHeadline() : null,
@@ -261,9 +257,11 @@ final readonly class PublicProfileService
                 $summary = $this->summary($person, $viewer);
                 $data[$key][] = [
                     'name' => $summary['name'], 'initials' => mb_substr($summary['name'], 0, 1),
-                    'headline' => $viewer?->getId() == $person->getAccount()->getId()
-                        || $person->getAccount()->getSetting()?->getSectionVisibility(ProfileVisibilityPermission::HEADLINE) === VisibilityLevel::PUBLIC
-                        ? $person->getHeadline() : null,
+                    'headline' => ProfileVisibility::canViewSection(
+                        $person,
+                        $viewer,
+                        ProfileVisibilityPermission::HEADLINE,
+                    ) ? $person->getHeadline() : null,
                     'date' => $review->getCreatedAt(), 'text' => $review->getMessage(),
                 ];
             }
@@ -273,8 +271,19 @@ final readonly class PublicProfileService
             ->andWhere('account.deletedAt IS NULL')->andWhere('profile.deletedAt IS NULL')
             ->andWhere('setting.profileVisibility = :visibility')->setParameter('visibility', 'public')
             ->andWhere('account.id != :current')->setParameter('current', $account->getId(), 'ulid')
-            ->orderBy('account.username', 'ASC')->setMaxResults(6)->getQuery()->getResult();
+            ->orderBy('account.username', 'ASC')->setMaxResults(6);
+
+        if ($viewer !== null) {
+            $suggestions
+                ->andWhere('account.id != :viewer')
+                ->setParameter('viewer', $viewer->getId(), 'ulid');
+        }
+
+        $suggestions = $suggestions->getQuery()->getResult();
         foreach ($suggestions as $suggestion) {
+            if (!$this->canView($suggestion->getProfile(), $viewer)) {
+                continue;
+            }
             $suggestedProfile = $suggestion->getProfile();
             $summary = $this->summary($suggestedProfile, $viewer);
             $data['suggestions'][] = $summary + [
